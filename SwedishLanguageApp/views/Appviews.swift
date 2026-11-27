@@ -1392,13 +1392,15 @@ struct BookmarkedFlashcardsView: View {
     let words: [SwedishWord]
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
-    @AppStorage("flashcards.showPictures") private var showFlashcardPictures = false
+    @AppStorage("flashcards.showPictures") private var showFlashcardPictures = true
     @State private var showingAddFlashcard = false
     @State private var studyWords: [SwedishWord]
     @State private var currentIndex = 0
     @State private var isShowingTranslation = false
-    @State private var isShowingPicturePreview = false
+    @AppStorage("flashcards.imageOnlyMode") private var isShowingPicturePreview = false
+    @Namespace private var artworkTransition
     @State private var offset: CGFloat = 0
+    @State private var isAnimatingCardTransition = false
     @State private var isDone = false
     @State private var showingClearConfirmation = false
 
@@ -1445,7 +1447,7 @@ struct BookmarkedFlashcardsView: View {
                         .padding(.bottom, 32)
                     }
                 } else {
-                    VStack(spacing: 28) {
+                    VStack(spacing: 24) {
                         HStack {
                             Text("\(currentIndex + 1) / \(studyWords.count)")
                                 .font(.subheadline.bold())
@@ -1454,8 +1456,28 @@ struct BookmarkedFlashcardsView: View {
                                 .background(CozyTheme.linenCream, in: Capsule())
                                 
                             Spacer()
-                            // Speak the current flashcard word
                             SpeakButton(text: studyWords[currentIndex].text)
+                            Button {
+                                withAnimation(.spring(response: 0.62, dampingFraction: 0.86)) {
+                                    showFlashcardPictures = true
+                                    isShowingPicturePreview.toggle()
+                                    isShowingTranslation = false
+                                }
+                            } label: {
+                                Image(systemName: isShowingPicturePreview ? "eye.slash" : "eye")
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .foregroundStyle(CozyTheme.forestMoss)
+                                    .frame(width: 42, height: 42)
+                                    .background(CozyTheme.linenCream, in: Circle())
+                                    .contentTransition(.symbolEffect(.replace))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(isShowingPicturePreview ? "Exit picture preview" : "Preview picture")
+                            .accessibilityHint(
+                                isShowingPicturePreview
+                                    ? "Return to the word and answer card"
+                                    : "Show only the picture on the flashcard"
+                            )
                         }
                         .padding(.horizontal, 18)
 
@@ -1463,83 +1485,116 @@ struct BookmarkedFlashcardsView: View {
                             .tint(CozyTheme.honeyAmber)
                             .padding(.horizontal, 18)
 
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                if !showFlashcardPictures {
-                                    showFlashcardPictures = true
-                                    isShowingPicturePreview = true
-                                } else {
-                                    isShowingPicturePreview.toggle()
-                                }
-                            }
-                        } label: {
-                            Label(
-                                isShowingPicturePreview ? "Hide picture" : "Preview picture",
-                                systemImage: isShowingPicturePreview ? "eye.slash.fill" : "photo.fill"
-                            )
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(CozyTheme.forestMoss, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.horizontal, 28)
-                        .accessibilityHint("Show or hide the picture without revealing the translation")
+                        Spacer(minLength: 4)
 
-                        if showFlashcardPictures && isShowingPicturePreview {
-                            FlashcardArtworkView(word: studyWords[currentIndex])
-                                .frame(height: 155)
-                                .clipShape(RoundedRectangle(cornerRadius: 20))
-                                .padding(.horizontal, 28)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                        }
-
-                        Spacer()
-
-                        // Flashcard — tap to reveal translation
-                        VStack(spacing: 0) {
-                            Button {
-                                withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
-                                    isShowingTranslation.toggle()
-                                }
-                            } label: {
-                                VStack(spacing: 12) {
-                                    Text("Tap to reveal translation")
-                                        .font(.caption.bold())
-                                        .foregroundStyle(CozyTheme.warmTerracotta)
-                                        .textCase(.uppercase)
-                                        .tracking(1.4)
-                                        .opacity(isShowingTranslation ? 0 : 1)
-                                    Text(studyWords[currentIndex].text)
-                                        .font(.system(size: 42, weight: .bold, design: .rounded))
-                                        .foregroundStyle(CozyTheme.espressoBrown)
-                                    if !studyWords[currentIndex].phoneticGuide.isEmpty {
-                                        Text(studyWords[currentIndex].phoneticGuide)
-                                            .font(.subheadline.italic())
-                                            .foregroundStyle(CozyTheme.mutedCocoa)
+                        Group {
+                            if isShowingPicturePreview {
+                                Button {
+                                    withAnimation(.spring(response: 0.62, dampingFraction: 0.86)) {
+                                        isShowingTranslation = true
                                     }
-                                    if isShowingTranslation {
-                                        Divider().padding(.horizontal, 20)
-                                        Text(studyWords[currentIndex].translation)
-                                            .font(.title2.bold())
-                                            .foregroundStyle(CozyTheme.forestMoss)
-                                            .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                                } label: {
+                                    FlashcardArtworkView(
+                                        word: studyWords[currentIndex],
+                                        height: 360,
+                                        showsSourceLink: false
+                                    )
+                                    .matchedGeometryEffect(
+                                        id: studyWords[currentIndex].id,
+                                        in: artworkTransition
+                                    )
+                                    .overlay(alignment: .bottom) {
+                                        Group {
+                                            if isShowingTranslation {
+                                                Text(studyWords[currentIndex].translation)
+                                                    .font(.title2.bold())
+                                                    .foregroundStyle(CozyTheme.espressoBrown)
+                                                    .frame(maxWidth: .infinity)
+                                                    .padding(.vertical, 20)
+                                                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+                                                    .padding(14)
+                                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                                            } else {
+                                                Text("Tap to reveal answer")
+                                                    .font(.caption.weight(.semibold))
+                                                    .foregroundStyle(.white)
+                                                    .padding(.horizontal, 13)
+                                                    .padding(.vertical, 8)
+                                                    .background(.black.opacity(0.42), in: Capsule())
+                                                    .padding(14)
+                                            }
+                                        }
                                     }
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 360)
+                                    .clipShape(RoundedRectangle(cornerRadius: 28))
+                                    .contentShape(RoundedRectangle(cornerRadius: 28))
                                 }
-                                .padding(.vertical, 34)
-                                .padding(.horizontal, 24)
-                                .frame(maxWidth: .infinity)
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
+                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                                .accessibilityLabel("Picture preview. Tap to reveal answer")
+                            } else {
+                                Button {
+                                    withAnimation(.spring(response: 0.4, dampingFraction: 0.78)) {
+                                        isShowingTranslation.toggle()
+                                    }
+                                } label: {
+                                    VStack(spacing: 0) {
+                                        if showFlashcardPictures {
+                                            FlashcardArtworkView(
+                                                word: studyWords[currentIndex],
+                                                height: 136
+                                            )
+                                            .matchedGeometryEffect(
+                                                id: studyWords[currentIndex].id,
+                                                in: artworkTransition
+                                            )
+                                            .transition(.opacity.combined(with: .move(edge: .top)))
+                                        }
+
+                                        VStack(spacing: 10) {
+                                            Text(isShowingTranslation ? "Answer" : "Tap to reveal translation")
+                                                .font(.caption.bold())
+                                                .foregroundStyle(CozyTheme.warmTerracotta)
+                                                .textCase(.uppercase)
+                                                .tracking(1.4)
+                                            Text(studyWords[currentIndex].text)
+                                                .font(.system(size: 42, weight: .bold, design: .rounded))
+                                                .foregroundStyle(CozyTheme.espressoBrown)
+                                            if !studyWords[currentIndex].phoneticGuide.isEmpty {
+                                                Text(studyWords[currentIndex].phoneticGuide)
+                                                    .font(.subheadline.italic())
+                                                    .foregroundStyle(CozyTheme.mutedCocoa)
+                                            }
+                                            if isShowingTranslation {
+                                                Divider().padding(.horizontal, 20)
+                                                Text(studyWords[currentIndex].translation)
+                                                    .font(.title2.bold())
+                                                    .foregroundStyle(CozyTheme.forestMoss)
+                                                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                                            }
+                                        }
+                                        .padding(.vertical, 22)
+                                        .padding(.horizontal, 24)
+                                        .frame(maxWidth: .infinity)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 360)
+                                    .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 28))
+                                    .clipShape(RoundedRectangle(cornerRadius: 28))
+                                    .contentShape(RoundedRectangle(cornerRadius: 28))
+                                }
+                                .buttonStyle(.plain)
+                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                                .accessibilityHint("Tap to reveal the translation")
                             }
-                            .buttonStyle(.plain)
                         }
                         .frame(maxWidth: .infinity)
                         .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 28))
                         .clipShape(RoundedRectangle(cornerRadius: 28))
                         .shadow(color: CozyTheme.espressoBrown.opacity(0.08), radius: 14, x: 0, y: 6)
                         .padding(.horizontal, 18)
-                        .accessibilityHint("Swipe left to remove this flashcard, or swipe right to continue")
+                        .accessibilityHint("Swipe left for the next card or right for the previous card")
                         .simultaneousGesture(
                             DragGesture(minimumDistance: 28)
                                 .onEnded { value in
@@ -1548,17 +1603,21 @@ struct BookmarkedFlashcardsView: View {
                                         return
                                     }
                                     if horizontal < 0 {
-                                        withAnimation(.easeInOut(duration: 0.2)) {
-                                            removeCurrentCard()
+                                        if currentIndex < studyWords.count - 1 {
+                                            swipeCard(direction: 1)
+                                        } else {
+                                            withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
+                                                isDone = true
+                                            }
                                         }
-                                    } else if currentIndex < studyWords.count - 1 {
-                                        swipeCard(direction: 1)
+                                    } else if horizontal > 0, currentIndex > 0 {
+                                        swipeCard(direction: -1)
                                     }
                                 }
                         )
                         .offset(x: offset)
                         .onChange(of: currentIndex) { _, _ in
-                            isShowingPicturePreview = false
+                            isShowingTranslation = false
                             if studyWords.indices.contains(currentIndex) {
                                 SwedishSpeechService.shared.speak(studyWords[currentIndex].text)
                             }
@@ -1574,7 +1633,7 @@ struct BookmarkedFlashcardsView: View {
                                 Label("Previous", systemImage: "arrow.left").font(.headline).foregroundStyle(CozyTheme.espressoBrown)
                             }
                             .buttonStyle(.bordered)
-                            .disabled(currentIndex == 0)
+                            .disabled(currentIndex == 0 || isAnimatingCardTransition)
 
                             Spacer()
 
@@ -1588,6 +1647,7 @@ struct BookmarkedFlashcardsView: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(CozyTheme.forestMoss)
+                            .disabled(isAnimatingCardTransition)
                         }
                         .padding(.horizontal, 24)
                         .padding(.bottom, 32)
@@ -1689,12 +1749,20 @@ struct BookmarkedFlashcardsView: View {
     }
 
     private func swipeCard(direction: CGFloat) {
+        guard !isAnimatingCardTransition else { return }
+        let nextIndex = currentIndex + (direction > 0 ? 1 : -1)
+        guard studyWords.indices.contains(nextIndex) else { return }
+        isAnimatingCardTransition = true
         withAnimation(.easeInOut(duration: 0.2)) { offset = direction * 300 }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            if direction > 0 { currentIndex += 1 } else { currentIndex -= 1 }
+            currentIndex = nextIndex
             isShowingTranslation = false
+            isShowingPicturePreview = false
             offset = -direction * 300
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { offset = 0 }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                offset = 0
+                isAnimatingCardTransition = false
+            }
         }
     }
 }
@@ -2392,6 +2460,8 @@ private extension View {
 
 private struct FlashcardArtworkView: View {
     let word: SwedishWord
+    var height: CGFloat = 180
+    var showsSourceLink = true
     @State private var artwork: UIImage?
     @State private var sourceURL: URL?
 
@@ -2402,7 +2472,7 @@ private struct FlashcardArtworkView: View {
                     .resizable()
                     .scaledToFill()
                     .frame(maxWidth: .infinity)
-                    .frame(height: 180)
+                    .frame(height: height)
                     .clipped()
             } else {
                 ZStack {
@@ -2417,7 +2487,7 @@ private struct FlashcardArtworkView: View {
                 }
             }
 
-            if let sourceURL {
+            if showsSourceLink, let sourceURL {
                 Link(destination: sourceURL) {
                     Label("Image source & license", systemImage: "info.circle")
                         .font(.caption2.weight(.semibold))
@@ -2431,7 +2501,7 @@ private struct FlashcardArtworkView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 180)
+        .frame(height: height)
         .clipped()
         .task(id: word.id) {
             guard word.lessonID == "custom" || word.lessonID == "dictionary" else { return }
