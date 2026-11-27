@@ -3,6 +3,7 @@ import SwiftData
 
 struct DictionaryView: View {
     @Binding var isSearchFocused: Bool
+    let onAskAgneta: (String) -> Void
     @FocusState private var searchFocused: Bool
     @State private var searchText = ""
     @State private var entries: [FolketsDictionaryEntry] = []
@@ -20,12 +21,14 @@ struct DictionaryView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 12) {
-                DictionarySearchBar(text: $searchText, isFocused: $searchFocused)
-                    .padding(.horizontal, 18)
-                    .padding(.top, 8)
+            ZStack {
+                AppBackground()
+                VStack(spacing: 12) {
+                    DictionarySearchBar(text: $searchText, isFocused: $searchFocused)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 18)
 
-                if trimmedSearchText.isEmpty && dictionaryError == nil {
+                    if trimmedSearchText.isEmpty && dictionaryError == nil {
                     DictionaryAlphabetPicker(
                         letters: alphabet,
                         selectedLetter: expandedLetter,
@@ -34,14 +37,14 @@ struct DictionaryView: View {
                     .padding(.horizontal, 12)
                 }
 
-                if let dictionaryError {
+                    if let dictionaryError {
                     ContentUnavailableView(
                         "Dictionary unavailable",
                         systemImage: "exclamationmark.triangle",
                         description: Text(dictionaryError)
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if trimmedSearchText.isEmpty {
+                    } else if trimmedSearchText.isEmpty {
                     if let expandedLetter {
                         if letterEntries.isEmpty {
                             ProgressView("Loading words…")
@@ -57,49 +60,48 @@ struct DictionaryView: View {
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                } else if entries.isEmpty {
+                    } else if entries.isEmpty {
                     ContentUnavailableView(
                         "No matches",
                         systemImage: "character.book.closed",
                         description: Text("Try another Swedish or English search.")
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    dictionaryList(entries, section: "Matches")
+                    } else {
+                        dictionaryList(entries, section: "Matches")
+                    }
                 }
-            }
-            .background { AppBackground() }
-            .onChange(of: searchFocused) { _, focused in
-                isSearchFocused = focused
-            }
-            .onChange(of: isSearchFocused) { _, focused in
-                if !focused { searchFocused = false }
-            }
-            .navigationTitle("")
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    CozyNavigationTitle(title: "Dictionary")
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    HeaderView(title: "Dictionary") {
+                        ProfileNavigationButton()
+                    }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    ProfileNavigationButton()
+                .onChange(of: searchFocused) { _, focused in
+                    isSearchFocused = focused
                 }
-            }
-            .onChange(of: searchText) { _, query in
-                if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    expandedLetter = nil
-                    letterEntries = []
+                .onChange(of: isSearchFocused) { _, focused in
+                    if !focused { searchFocused = false }
                 }
-                loadDictionaryEntries(matching: query)
-            }
-            .task {
-                loadDictionaryEntries(matching: searchText)
-            }
-            .onDisappear {
-                searchTask?.cancel()
-                letterTask?.cancel()
+                .navigationTitle("")
+                .toolbar(.hidden, for: .navigationBar)
+                .onChange(of: searchText) { _, query in
+                    if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        expandedLetter = nil
+                        letterEntries = []
+                    }
+                    loadDictionaryEntries(matching: query)
+                }
+                .task {
+                    loadDictionaryEntries(matching: searchText)
+                }
+                .onDisappear {
+                    searchTask?.cancel()
+                    letterTask?.cancel()
+                }
             }
         }
+        .containerBackground(.clear, for: .navigation)
+        .background(.clear)
     }
 
     @ViewBuilder
@@ -108,16 +110,17 @@ struct DictionaryView: View {
             Section(section) {
                 ForEach(items) { entry in
                     NavigationLink {
-                        FolketsDictionaryEntryView(entry: entry)
+                        FolketsDictionaryEntryView(entry: entry, onAskAgneta: onAskAgneta)
                             .onAppear { searchFocused = false }
                     } label: {
                         FolketsDictionaryResultRow(entry: entry)
                     }
-                    .listRowBackground(CozyTheme.linenCream.opacity(0.82))
+                    .listRowBackground(CozyTheme.surface)
                 }
             }
         }
         .scrollContentBackground(.hidden)
+        .background(Color.clear)
         .listStyle(.plain)
         .scrollDismissesKeyboard(.interactively)
     }
@@ -189,7 +192,7 @@ private struct DictionaryAlphabetPicker: View {
                                 selectedLetter == letter ? CozyTheme.forestMoss : CozyTheme.linenCream.opacity(0.85),
                                 in: Circle()
                             )
-                            .overlay(Circle().strokeBorder(CozyTheme.toastedAlmond, lineWidth: 1))
+                            .overlay(Circle().strokeBorder(CozyTheme.surfaceOutline))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Show words beginning with \(letter)")
@@ -208,7 +211,7 @@ private struct FolketsDictionaryResultRow: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(entry.headword)
-                    .font(.system(.body, design: .serif).weight(.semibold))
+                    .font(.system(.body, design: .rounded).weight(.semibold))
                     .foregroundStyle(CozyTheme.espressoBrown)
                     .lineLimit(2)
                 Spacer(minLength: 4)
@@ -238,7 +241,9 @@ private struct FolketsDictionaryResultRow: View {
 private struct FolketsDictionaryEntryView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var flashcardWord: SwedishWord?
+    @State private var linkedHeadword: String?
     let entry: FolketsDictionaryEntry
+    let onAskAgneta: (String) -> Void
 
     var body: some View {
         ScrollView {
@@ -250,7 +255,7 @@ private struct FolketsDictionaryEntryView: View {
                         .foregroundStyle(CozyTheme.warmTerracotta)
                     HStack(alignment: .center, spacing: 14) {
                         Text(entry.headword)
-                            .font(.system(size: 34, weight: .bold, design: .serif))
+                            .font(.system(size: 34, weight: .bold, design: .rounded))
                             .foregroundStyle(CozyTheme.espressoBrown)
                             .lineLimit(2)
                             .minimumScaleFactor(0.78)
@@ -273,11 +278,44 @@ private struct FolketsDictionaryEntryView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(20)
-                .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
+                .background(CozyTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+
+                Button {
+                    onAskAgneta(entry.headword)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "sparkles")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(CozyTheme.forestMoss)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Ask Agneta")
+                                .font(.headline)
+                                .foregroundStyle(CozyTheme.espressoBrown)
+                            Text("Understand this word in Swedish grammar")
+                                .font(.subheadline)
+                                .foregroundStyle(CozyTheme.mutedCocoa)
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "arrow.right")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(CozyTheme.forestMoss)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(18)
+                    .background(CozyTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                    .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(CozyTheme.surfaceOutline))
+                    .contentShape(RoundedRectangle(cornerRadius: 22))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Open Agneta with an explanation of this word’s grammar and usage")
 
                 detailCardIfPresent("English", values: entry.translations)
                 detailCardIfPresent("Swedish meaning", values: entry.swedishDefinitions)
-                detailCardIfPresent("Forms", values: entry.inflections)
+                if entry.partOfSpeech == "Adjective" {
+                    FolketsAdjectiveFormsCard(entry: entry, onSelect: openDictionaryEntry)
+                } else if !entry.inflections.isEmpty {
+                    DictionaryDetailCard(title: "Forms", values: entry.inflections, onSelect: openDictionaryEntry)
+                }
 
                 if !entry.examples.isEmpty {
                     FolketsExampleCard(title: "Examples", examples: entry.examples)
@@ -288,7 +326,8 @@ private struct FolketsDictionaryEntryView: View {
                 if !entry.synonyms.isEmpty {
                     DictionaryDetailCard(
                         title: "Synonyms",
-                        values: entry.synonyms.map(\.word)
+                        values: entry.synonyms.map(\.word),
+                        onSelect: openDictionaryEntry
                     )
                 }
 
@@ -302,7 +341,7 @@ private struct FolketsDictionaryEntryView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 15)
                 }
-                .buttonStyle(.glass(.regular))
+                .buttonStyle(.bordered)
                 .tint(flashcardWord?.isBookmarked == true ? CozyTheme.honeyAmber : CozyTheme.forestMoss)
             }
             .padding(18)
@@ -310,6 +349,9 @@ private struct FolketsDictionaryEntryView: View {
         }
         .navigationTitle(entry.headword)
         .toolbarTitleDisplayMode(.inline)
+        .navigationDestination(item: $linkedHeadword) { headword in
+            FolketsDictionaryLookupView(headword: headword, onAskAgneta: onAskAgneta)
+        }
         .task { loadFlashcardWord() }
     }
 
@@ -318,6 +360,10 @@ private struct FolketsDictionaryEntryView: View {
         if !values.isEmpty {
             DictionaryDetailCard(title: title, values: values)
         }
+    }
+
+    private func openDictionaryEntry(_ headword: String) {
+        linkedHeadword = headword
     }
 
     private func loadFlashcardWord() {
@@ -339,7 +385,11 @@ private struct FolketsDictionaryEntryView: View {
             modelContext.insert(word)
             flashcardWord = word
         }
+        let wasBookmarked = flashcardWord?.isBookmarked == true
         flashcardWord?.toggleBookmark()
+        if wasBookmarked, let flashcardWord {
+            FlashcardArtworkStore.deleteArtwork(for: flashcardWord)
+        }
         try? modelContext.save()
     }
 }
@@ -368,13 +418,87 @@ private struct FolketsExampleCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
-        .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
+        .background(CozyTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                
+    }
+}
+
+private struct FolketsAdjectiveFormsCard: View {
+    let entry: FolketsDictionaryEntry
+    let onSelect: (String) -> Void
+
+    private var rows: [(label: String, value: String)] {
+        let lexicon = DictionaryLexiconEntry.entry(for: entry.headword)
+        let forms = entry.inflections
+        var rows: [(String, String)] = []
+        let standardFormSet = forms.count == 2 || forms.count == 4
+
+        if let form = (standardFormSet ? forms.first : nil) ?? lexicon?.adjectiveEtt {
+            rows.append(("Ett-word", form))
+        }
+        if let form = (standardFormSet ? forms.dropFirst().first : nil) ?? lexicon?.adjectivePlural {
+            rows.append(("Plural / definite", form))
+        }
+
+        let comparative = lexicon?.comparative ?? (forms.count == 4 ? forms[2] : nil)
+        let superlative = lexicon?.superlative ?? (forms.count == 4 ? forms[3] : nil)
+        if let comparative { rows.append(("Comparative", comparative)) }
+        if let superlative { rows.append(("Superlative", superlative)) }
+
+        let describedForms = Set(rows.map { $0.1 } + [comparative, superlative].compactMap { $0 })
+        let remainingForms = standardFormSet ? Array(forms.dropFirst(forms.count == 4 ? 4 : 2)) : forms
+        for form in remainingForms where !describedForms.contains(form) {
+            rows.append(("Other form", form))
+        }
+        return rows
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Adjective forms")
+                .font(.headline)
+                .foregroundStyle(CozyTheme.espressoBrown)
+            HStack(spacing: 8) {
+                Text("Base / en-word")
+                    .foregroundStyle(CozyTheme.mutedCocoa)
+                Spacer(minLength: 8)
+                Text(entry.headword)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(CozyTheme.espressoBrown)
+                    .multilineTextAlignment(.trailing)
+            }
+            .font(.subheadline)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                Button { onSelect(row.value) } label: {
+                    HStack(spacing: 8) {
+                        Text(row.label)
+                            .foregroundStyle(CozyTheme.mutedCocoa)
+                        Spacer(minLength: 8)
+                        Text(row.value)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(CozyTheme.forestMoss)
+                            .multilineTextAlignment(.trailing)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(CozyTheme.forestMoss.opacity(0.7))
+                    }
+                    .font(.subheadline)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Open dictionary entry for \(row.value)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+        .background(CozyTheme.surface, in: RoundedRectangle(cornerRadius: 22))
     }
 }
 
 private struct DictionaryDetailCard: View {
     let title: String
     let values: [String]
+    var onSelect: ((String) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -382,15 +506,61 @@ private struct DictionaryDetailCard: View {
                 .font(.headline)
                 .foregroundStyle(CozyTheme.espressoBrown)
             ForEach(Array(values.enumerated()), id: \.offset) { _, value in
-                Text(value)
-                    .font(.subheadline)
-                    .foregroundStyle(CozyTheme.warmCharcoal)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let onSelect {
+                    Button { onSelect(value) } label: {
+                        HStack(spacing: 8) {
+                            Text(value)
+                                .font(.subheadline)
+                                .foregroundStyle(CozyTheme.forestMoss)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "arrow.up.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(CozyTheme.forestMoss.opacity(0.7))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Open dictionary entry for \(value)")
+                } else {
+                    Text(value)
+                        .font(.subheadline)
+                        .foregroundStyle(CozyTheme.warmCharcoal)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
-        .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
+        .background(CozyTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                
+    }
+}
+
+private struct FolketsDictionaryLookupView: View {
+    let headword: String
+    let onAskAgneta: (String) -> Void
+    @State private var entry: FolketsDictionaryEntry?
+    @State private var didFinishLookup = false
+
+    var body: some View {
+        Group {
+            if let entry {
+                FolketsDictionaryEntryView(entry: entry, onAskAgneta: onAskAgneta)
+            } else if didFinishLookup {
+                ContentUnavailableView(
+                    "Word not found",
+                    systemImage: "character.book.closed",
+                    description: Text("There is no separate dictionary entry for \(headword).")
+                )
+            } else {
+                ProgressView("Opening \(headword)…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task {
+            entry = try? await FolketsDictionaryStore.shared.entry(forHeadword: headword)
+            didFinishLookup = true
+        }
     }
 }
 
@@ -409,7 +579,6 @@ private struct DictionarySearchBar: View {
                 .multilineTextAlignment(.center)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .submitLabel(.search)
             if !text.isEmpty {
                 Button {
                     text = ""
@@ -428,8 +597,9 @@ private struct DictionarySearchBar: View {
         .font(.body)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(CozyTheme.linenCream.opacity(0.9), in: Capsule())
-        .overlay(Capsule().strokeBorder(CozyTheme.toastedAlmond, lineWidth: 1))
+        .background(CozyTheme.surface, in: Capsule())
+        .overlay(Capsule().strokeBorder(CozyTheme.surfaceOutline, lineWidth: 1))
+        
     }
 }
 
@@ -440,7 +610,7 @@ private struct DictionaryResultRow: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(word.text)
-                    .font(.system(.body, design: .serif).weight(.semibold))
+                    .font(.system(.body, design: .rounded).weight(.semibold))
                     .foregroundStyle(CozyTheme.espressoBrown)
                 Text(word.translation)
                     .font(.subheadline)
@@ -494,7 +664,11 @@ private struct DictionaryEntryView: View {
                         isVerb: isVerb
                     )
                     Button {
+                        let wasBookmarked = word.isBookmarked
                         word.toggleBookmark()
+                        if wasBookmarked {
+                            FlashcardArtworkStore.deleteArtwork(for: word)
+                        }
                     } label: {
                         Label(
                             word.isBookmarked ? "Saved to flashcards" : "Add to flashcards",
@@ -505,7 +679,7 @@ private struct DictionaryEntryView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 15)
                     }
-                    .buttonStyle(.glass(.regular))
+                    .buttonStyle(.bordered)
                     .tint(word.isBookmarked ? CozyTheme.honeyAmber : CozyTheme.forestMoss)
                 }
                 .padding(18)
@@ -528,7 +702,7 @@ private struct DictionaryWordHeader: View {
                 .foregroundStyle(CozyTheme.warmTerracotta)
             HStack(alignment: .center, spacing: 14) {
                 Text(word.text)
-                    .font(.system(size: 36, weight: .bold, design: .serif))
+                    .font(.system(size: 36, weight: .bold, design: .rounded))
                     .foregroundStyle(CozyTheme.espressoBrown)
                     .lineLimit(2)
                     .minimumScaleFactor(0.78)
@@ -544,7 +718,8 @@ private struct DictionaryWordHeader: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
-        .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
+        .background(CozyTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                
     }
 }
 
@@ -562,7 +737,8 @@ private struct DictionaryMeaningCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
-        .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
+        .background(CozyTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                
     }
 }
 
@@ -608,7 +784,8 @@ private struct DictionaryGrammarCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
-        .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
+        .background(CozyTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                
     }
 
     @ViewBuilder
@@ -800,7 +977,7 @@ private struct ProfileMetricCard: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(value)
-                    .font(.system(size: 30, weight: .bold, design: .serif))
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
                     .contentTransition(.numericText())
                     .foregroundStyle(CozyTheme.espressoBrown)
                 Text(detail)
@@ -810,10 +987,11 @@ private struct ProfileMetricCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 20))
+        .background(CozyTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+        
         .overlay {
             RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(CozyTheme.toastedAlmond.opacity(0.7), lineWidth: 1)
+                .strokeBorder(CozyTheme.surfaceOutline)
         }
     }
 }

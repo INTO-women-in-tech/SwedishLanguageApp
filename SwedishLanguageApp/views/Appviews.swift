@@ -1,32 +1,19 @@
 import SwiftUI
 import SwiftData
 import UIKit
+import Foundation
 import AVFoundation
 import FoundationModels
 
 // MARK: - SWEDISH SPEECH SERVICE
-/// Wraps AVSpeechSynthesizer to speak text using the Swedish (sv-SE) voice.
-/// Kept as a class so the synthesizer is not deallocated mid-utterance.
-final class SwedishSpeechService: NSObject {
+@MainActor
+final class SwedishSpeechService {
     static let shared = SwedishSpeechService()
 
-    private let synthesizer = AVSpeechSynthesizer()
-    // sv-SE gives us the native Swedish pronunciation from iOS TTS.
-    private let voice = AVSpeechSynthesisVoice(language: "sv-SE")
+    private init() {}
 
-    private override init() {
-        super.init()
-    }
-
-    /// Speak a Swedish word aloud. Interrupts any current speech first.
-    func speak(_ text: String) {
-        synthesizer.stopSpeaking(at: .immediate)
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = voice
-        utterance.rate  = 0.42          // slightly slower than default for learners
-        utterance.pitchMultiplier = 1.0
-        utterance.volume = 1.0
-        synthesizer.speak(utterance)
+    func speak(_ text: String, language: String = "sv") {
+        SupertonicCallSpeaker.shared.speak(text, language: language)
     }
 }
 
@@ -34,11 +21,12 @@ final class SwedishSpeechService: NSObject {
 /// A small speaker icon button that pronounces the given Swedish text.
 struct SpeakButton: View {
     let text: String
+    var language = "sv"
     @State private var isAnimating = false
 
     var body: some View {
         Button {
-            SwedishSpeechService.shared.speak(text)
+            SwedishSpeechService.shared.speak(text, language: language)
             withAnimation(.easeOut(duration: 0.15)) { isAnimating = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 withAnimation(.easeIn(duration: 0.15)) { isAnimating = false }
@@ -50,28 +38,79 @@ struct SpeakButton: View {
                 .foregroundStyle(CozyTheme.forestMoss)
                 .scaleEffect(isAnimating ? 1.2 : 1.0)
                 .frame(width: 44, height: 44)
+                .background(CozyTheme.linenCream, in: Circle())
+                .overlay(Circle().strokeBorder(CozyTheme.surfaceOutline))
         }
-        .buttonStyle(.glass(.regular))
-        .accessibilityLabel("Play Swedish pronunciation")
+        .buttonStyle(.plain)
+        .accessibilityLabel(language == "sv" ? "Play Swedish pronunciation" : "Play English pronunciation")
     }
 }
 
 // MARK: - WARM & COZY THEME
 struct CozyTheme {
-    // Warm Hygge & Scandinavian Nature Palette
-    static let warmOat        = Color(red: 0.97, green: 0.95, blue: 0.91)
-    static let linenCream     = Color(red: 0.99, green: 0.97, blue: 0.94)
-    static let toastedAlmond  = Color(red: 0.92, green: 0.86, blue: 0.79)
-    static let honeyAmber     = Color(red: 0.94, green: 0.80, blue: 0.62)
-    static let warmTerracotta = Color(red: 0.78, green: 0.48, blue: 0.38)
-    static let forestMoss     = Color(red: 0.32, green: 0.44, blue: 0.34)
-    static let softOlive      = Color(red: 0.52, green: 0.62, blue: 0.50)
-    static let mutedClay      = Color(red: 0.88, green: 0.76, blue: 0.70)
+    private static func adaptiveColor(light: UIColor, dark: UIColor) -> Color {
+        Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark ? dark : light
+        })
+    }
 
-    // High Legibility Text Colors
-    static let espressoBrown  = Color(red: 0.16, green: 0.13, blue: 0.11)
-    static let warmCharcoal   = Color(red: 0.28, green: 0.24, blue: 0.21)
-    static let mutedCocoa     = Color(red: 0.48, green: 0.42, blue: 0.38)
+    // Scandinavian colors adapt while preserving the app's warm palette.
+    static let warmOat = adaptiveColor(
+        light: UIColor(red: 0.97, green: 0.95, blue: 0.91, alpha: 1),
+        dark: UIColor(red: 0.11, green: 0.12, blue: 0.11, alpha: 1)
+    )
+    static let linenCream = adaptiveColor(
+        light: UIColor(red: 0.99, green: 0.97, blue: 0.94, alpha: 1),
+        dark: UIColor(red: 0.16, green: 0.17, blue: 0.15, alpha: 1)
+    )
+    static let toastedAlmond = adaptiveColor(
+        light: UIColor(red: 0.92, green: 0.86, blue: 0.79, alpha: 1),
+        dark: UIColor(red: 0.27, green: 0.28, blue: 0.25, alpha: 1)
+    )
+    static let honeyAmber = adaptiveColor(
+        light: UIColor(red: 0.94, green: 0.80, blue: 0.62, alpha: 1),
+        dark: UIColor(red: 0.65, green: 0.46, blue: 0.24, alpha: 1)
+    )
+    static let warmTerracotta = adaptiveColor(
+        light: UIColor(red: 0.78, green: 0.48, blue: 0.38, alpha: 1),
+        dark: UIColor(red: 0.84, green: 0.54, blue: 0.43, alpha: 1)
+    )
+    static let forestMoss = adaptiveColor(
+        light: UIColor(red: 0.32, green: 0.44, blue: 0.34, alpha: 1),
+        dark: UIColor(red: 0.34, green: 0.48, blue: 0.37, alpha: 1)
+    )
+    static let softOlive = adaptiveColor(
+        light: UIColor(red: 0.52, green: 0.62, blue: 0.50, alpha: 1),
+        dark: UIColor(red: 0.58, green: 0.68, blue: 0.52, alpha: 1)
+    )
+    static let mutedClay = adaptiveColor(
+        light: UIColor(red: 0.88, green: 0.76, blue: 0.70, alpha: 1),
+        dark: UIColor(red: 0.38, green: 0.31, blue: 0.28, alpha: 1)
+    )
+    static let surface = adaptiveColor(
+        light: UIColor(red: 0.99, green: 0.97, blue: 0.94, alpha: 1),
+        dark: UIColor(red: 0.16, green: 0.17, blue: 0.15, alpha: 1)
+    )
+    static let surfaceOutline = adaptiveColor(
+        light: UIColor(red: 0.92, green: 0.86, blue: 0.79, alpha: 0.8),
+        dark: UIColor(red: 0.27, green: 0.28, blue: 0.25, alpha: 1)
+    )
+    static let quickTranslateInput = adaptiveColor(
+        light: UIColor(red: 0.97, green: 0.95, blue: 0.91, alpha: 1),
+        dark: UIColor(red: 0.105, green: 0.115, blue: 0.105, alpha: 1)
+    )
+    static let espressoBrown = adaptiveColor(
+        light: UIColor(red: 0.16, green: 0.13, blue: 0.11, alpha: 1),
+        dark: UIColor(red: 0.94, green: 0.92, blue: 0.87, alpha: 1)
+    )
+    static let warmCharcoal = adaptiveColor(
+        light: UIColor(red: 0.28, green: 0.24, blue: 0.21, alpha: 1),
+        dark: UIColor(red: 0.82, green: 0.80, blue: 0.75, alpha: 1)
+    )
+    static let mutedCocoa = adaptiveColor(
+        light: UIColor(red: 0.48, green: 0.42, blue: 0.38, alpha: 1),
+        dark: UIColor(red: 0.69, green: 0.66, blue: 0.61, alpha: 1)
+    )
 }
 
 struct CozyNavigationTitle: View {
@@ -79,7 +118,7 @@ struct CozyNavigationTitle: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 27, weight: .bold, design: .serif))
+            .font(.system(size: 27, weight: .bold, design: .rounded))
             .tracking(-0.35)
             .foregroundStyle(CozyTheme.espressoBrown)
             .lineLimit(1)
@@ -89,17 +128,48 @@ struct CozyNavigationTitle: View {
     }
 }
 
+struct HeaderView<TrailingContent: View>: View {
+    let title: String
+    @ViewBuilder let trailingContent: TrailingContent
+
+    init(title: String, @ViewBuilder trailingContent: () -> TrailingContent) {
+        self.title = title
+        self.trailingContent = trailingContent()
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                CozyNavigationTitle(title: title)
+                    .layoutPriority(1)
+                trailingContent
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 14)
+        }
+        .background(CozyTheme.surface.ignoresSafeArea(edges: .top))
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(CozyTheme.surfaceOutline)
+                .frame(height: 1)
+        }
+        .shadow(color: CozyTheme.espressoBrown.opacity(0.035), radius: 7, x: 0, y: 3)
+    }
+}
+
 struct ProfileNavigationButton: View {
     var body: some View {
         NavigationLink {
             ProfileView()
         } label: {
             Image(systemName: "person.crop.circle.fill")
-                .font(.system(size: 24, weight: .medium))
+                .font(.system(size: 22, weight: .semibold))
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(CozyTheme.forestMoss)
                 .frame(width: 42, height: 42)
-                .background(CozyTheme.forestMoss.opacity(0.1), in: Circle())
+                .background(CozyTheme.forestMoss.opacity(0.10), in: Circle())
+                .overlay(Circle().strokeBorder(CozyTheme.surfaceOutline))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Open profile")
@@ -119,26 +189,23 @@ extension Color {
 struct AppBackground: View {
     var body: some View {
         ZStack {
-            MeshGradient(
-                width: 3, height: 3,
-                points: [
-                    [0.0, 0.0], [0.5, 0.0], [1.0, 0.0],
-                    [0.0, 0.5], [0.5, 0.5], [1.0, 0.5],
-                    [0.0, 1.0], [0.5, 1.0], [1.0, 1.0]
-                ],
+            LinearGradient(
                 colors: [
-                    CozyTheme.linenCream,     CozyTheme.warmOat,        CozyTheme.toastedAlmond,
-                    CozyTheme.warmOat,        CozyTheme.linenCream,     CozyTheme.mutedClay.opacity(0.6),
-                    CozyTheme.toastedAlmond,  CozyTheme.honeyAmber.opacity(0.35), CozyTheme.warmOat
-                ]
+                    CozyTheme.linenCream,
+                    CozyTheme.warmOat,
+                    CozyTheme.linenCream.opacity(0.96)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
             )
             RadialGradient(
-                colors: [CozyTheme.honeyAmber.opacity(0.4), .clear],
+                colors: [CozyTheme.honeyAmber.opacity(0.24), .clear],
                 center: .topTrailing,
-                startRadius: 20,
-                endRadius: 400
+                startRadius: 8,
+                endRadius: 460
             )
             CozyBotanicalsArt()
+                .opacity(0.78)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -151,81 +218,102 @@ struct CozyBotanicalsArt: View {
             let w = size.width
             let h = size.height
 
-            var branchPath = Path()
-            branchPath.move(to: CGPoint(x: w * 1.05, y: -h * 0.02))
-            branchPath.addQuadCurve(
-                to: CGPoint(x: w * 0.65, y: h * 0.16),
-                control: CGPoint(x: w * 0.88, y: h * 0.05)
+            drawSprig(
+                context: &context,
+                stem: [
+                    CGPoint(x: w * 0.96, y: h * 0.04),
+                    CGPoint(x: w * 0.91, y: h * 0.09),
+                    CGPoint(x: w * 0.83, y: h * 0.16),
+                    CGPoint(x: w * 0.76, y: h * 0.24)
+                ],
+                leaves: [
+                    (0.12, -1, 0.075), (0.28, 1, 0.082),
+                    (0.44, -1, 0.070), (0.60, 1, 0.078),
+                    (0.76, -1, 0.064), (0.90, 1, 0.068)
+                ],
+                color: CozyTheme.softOlive.opacity(0.18),
+                size: size
             )
-            context.stroke(branchPath, with: .color(CozyTheme.forestMoss.opacity(0.28)),
-                           style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
 
-            let topLeaves: [(CGPoint, CGPoint, CGFloat, Double)] = [
-                (CGPoint(x: w * 0.98, y: h * 0.02), CGPoint(x: w * 0.86, y: -h * 0.02), w * 0.07, 0.28),
-                (CGPoint(x: w * 0.92, y: h * 0.05), CGPoint(x: w * 0.96, y: h * 0.12),  w * 0.08, 0.24),
-                (CGPoint(x: w * 0.84, y: h * 0.08), CGPoint(x: w * 0.72, y: h * 0.04),  w * 0.08, 0.30),
-                (CGPoint(x: w * 0.78, y: h * 0.11), CGPoint(x: w * 0.82, y: h * 0.18),  w * 0.075, 0.22),
-                (CGPoint(x: w * 0.71, y: h * 0.14), CGPoint(x: w * 0.58, y: h * 0.13),  w * 0.07, 0.26),
-                (CGPoint(x: w * 0.65, y: h * 0.16), CGPoint(x: w * 0.56, y: h * 0.20),  w * 0.065, 0.22)
-            ]
-            for (base, tip, width, alpha) in topLeaves {
-                context.fill(organicLeaf(from: base, to: tip, width: width),
-                             with: .color(CozyTheme.softOlive.opacity(alpha)))
-            }
-
-            var leftStem = Path()
-            leftStem.move(to: CGPoint(x: -w * 0.02, y: h * 0.46))
-            leftStem.addQuadCurve(
-                to: CGPoint(x: w * 0.15, y: h * 0.37),
-                control: CGPoint(x: w * 0.08, y: h * 0.42)
+            drawSprig(
+                context: &context,
+                stem: [
+                    CGPoint(x: w * 0.04, y: h * 0.96),
+                    CGPoint(x: w * 0.09, y: h * 0.90),
+                    CGPoint(x: w * 0.17, y: h * 0.82),
+                    CGPoint(x: w * 0.25, y: h * 0.75)
+                ],
+                leaves: [
+                    (0.10, 1, 0.064), (0.27, -1, 0.073),
+                    (0.44, 1, 0.068), (0.61, -1, 0.078),
+                    (0.78, 1, 0.066), (0.92, -1, 0.060)
+                ],
+                color: CozyTheme.warmTerracotta.opacity(0.12),
+                size: size
             )
-            context.stroke(leftStem, with: .color(CozyTheme.softOlive.opacity(0.16)),
-                           style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-
-            let leftLeaves: [(CGPoint, CGPoint, CGFloat)] = [
-                (CGPoint(x: w * 0.02, y: h * 0.44), CGPoint(x: w * 0.00, y: h * 0.39), w * 0.045),
-                (CGPoint(x: w * 0.06, y: h * 0.42), CGPoint(x: w * 0.09, y: h * 0.36), w * 0.05),
-                (CGPoint(x: w * 0.10, y: h * 0.40), CGPoint(x: w * 0.08, y: h * 0.35), w * 0.042),
-                (CGPoint(x: w * 0.13, y: h * 0.38), CGPoint(x: w * 0.18, y: h * 0.36), w * 0.045)
-            ]
-            for (base, tip, width) in leftLeaves {
-                context.fill(organicLeaf(from: base, to: tip, width: width),
-                             with: .color(CozyTheme.softOlive.opacity(0.14)))
-            }
-
-            var rightStem = Path()
-            rightStem.move(to: CGPoint(x: w * 1.05, y: h * 0.55))
-            rightStem.addQuadCurve(to: CGPoint(x: w * 0.80, y: h * 0.40),
-                                   control: CGPoint(x: w * 0.92, y: h * 0.48))
-            context.stroke(rightStem, with: .color(CozyTheme.warmTerracotta.opacity(0.24)),
-                           style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-
-            let terracottaLeaves: [(CGPoint, CGPoint, CGFloat, Double)] = [
-                (CGPoint(x: w * 0.96, y: h * 0.50), CGPoint(x: w * 0.88, y: h * 0.54), w * 0.06, 0.20),
-                (CGPoint(x: w * 0.91, y: h * 0.47), CGPoint(x: w * 0.95, y: h * 0.39), w * 0.06, 0.22),
-                (CGPoint(x: w * 0.85, y: h * 0.43), CGPoint(x: w * 0.74, y: h * 0.43), w * 0.055, 0.24)
-            ]
-            for (base, tip, width, alpha) in terracottaLeaves {
-                context.fill(organicLeaf(from: base, to: tip, width: width),
-                             with: .color(CozyTheme.warmTerracotta.opacity(alpha)))
-            }
-
-            let broadFolks: [(CGPoint, CGPoint, CGFloat, Color)] = [
-                (CGPoint(x: -w * 0.08, y: h * 1.02), CGPoint(x: w * 0.25, y: h * 0.72), w * 0.25, CozyTheme.softOlive.opacity(0.30)),
-                (CGPoint(x: -w * 0.04, y: h * 1.05), CGPoint(x: w * 0.42, y: h * 0.85), w * 0.22, CozyTheme.forestMoss.opacity(0.20)),
-                (CGPoint(x: w * 0.06,  y: h * 1.06), CGPoint(x: w * 0.16, y: h * 0.68), w * 0.17, CozyTheme.warmTerracotta.opacity(0.18))
-            ]
-            for (base, tip, width, color) in broadFolks {
-                context.fill(organicLeaf(from: base, to: tip, width: width), with: .color(color))
-                var spine = Path()
-                spine.move(to: base)
-                spine.addLine(to: CGPoint(x: base.x + (tip.x - base.x) * 0.82,
-                                         y: base.y + (tip.y - base.y) * 0.82))
-                context.stroke(spine, with: .color(CozyTheme.linenCream.opacity(0.9)),
-                               style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-            }
         }
         .allowsHitTesting(false)
+    }
+
+    private func drawSprig(
+        context: inout GraphicsContext,
+        stem: [CGPoint],
+        leaves: [(CGFloat, CGFloat, CGFloat)],
+        color: Color,
+        size: CGSize
+    ) {
+        guard stem.count == 4 else { return }
+        var branch = Path()
+        branch.move(to: stem[0])
+        branch.addCurve(to: stem[3], control1: stem[1], control2: stem[2])
+        context.stroke(branch, with: .color(color.opacity(0.85)),
+                       style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+
+        for (fraction, side, leafWidth) in leaves {
+            let point = cubicPoint(stem, at: fraction)
+            let tangent = cubicTangent(stem, at: fraction)
+            let length = hypot(tangent.x, tangent.y)
+            guard length > 0 else { continue }
+            let normal = CGPoint(x: -tangent.y / length * side, y: tangent.x / length * side)
+            let leafLength = size.width * leafWidth
+            let tip = CGPoint(
+                x: point.x + normal.x * leafLength + tangent.x / length * leafLength * 0.22,
+                y: point.y + normal.y * leafLength + tangent.y / length * leafLength * 0.22
+            )
+            context.fill(organicLeaf(from: point, to: tip, width: leafLength * 0.66),
+                         with: .color(color))
+            var vein = Path()
+            vein.move(to: point)
+            vein.addLine(to: tip)
+            context.stroke(vein, with: .color(CozyTheme.linenCream.opacity(0.56)),
+                           style: StrokeStyle(lineWidth: 0.8, lineCap: .round))
+        }
+    }
+
+    private func cubicPoint(_ points: [CGPoint], at t: CGFloat) -> CGPoint {
+        let inverse = 1 - t
+        let start = points[0]
+        let control1 = points[1]
+        let control2 = points[2]
+        let end = points[3]
+        return CGPoint(
+            x: pow(inverse, 3) * start.x + 3 * pow(inverse, 2) * t * control1.x
+                + 3 * inverse * pow(t, 2) * control2.x + pow(t, 3) * end.x,
+            y: pow(inverse, 3) * start.y + 3 * pow(inverse, 2) * t * control1.y
+                + 3 * inverse * pow(t, 2) * control2.y + pow(t, 3) * end.y
+        )
+    }
+
+    private func cubicTangent(_ points: [CGPoint], at t: CGFloat) -> CGPoint {
+        let inverse = 1 - t
+        return CGPoint(
+            x: 3 * pow(inverse, 2) * (points[1].x - points[0].x)
+                + 6 * inverse * t * (points[2].x - points[1].x)
+                + 3 * pow(t, 2) * (points[3].x - points[2].x),
+            y: 3 * pow(inverse, 2) * (points[1].y - points[0].y)
+                + 6 * inverse * t * (points[2].y - points[1].y)
+                + 3 * pow(t, 2) * (points[3].y - points[2].y)
+        )
     }
 
     private func organicLeaf(from start: CGPoint, to end: CGPoint, width: CGFloat) -> Path {
@@ -645,97 +733,40 @@ struct MainTabView: View {
     @State private var tutor = SwedishTutorModel()
     @State private var isTutorComposerFocused = false
     @State private var isDictionarySearchFocused = false
-    @Namespace private var glassNamespace
-    @Namespace private var selectionNamespace
 
     var body: some View {
-        ZStack {
-            ZStack {
-                switch selectedTab {
-                case 0: DictionaryView(isSearchFocused: $isDictionarySearchFocused)
-                case 1: LearnPathView()
-                case 2: HomeView(tutor: tutor)
-                case 3: SwedishTutorView(isComposerFocused: $isTutorComposerFocused, tutor: tutor)
-                case 4: CollectiblesView()
-                default: HomeView(tutor: tutor)
+        TabView(selection: $selectedTab) {
+            Tab("Dictionary", systemImage: "character.book.closed.fill", value: 0) {
+                DictionaryView(isSearchFocused: $isDictionarySearchFocused) { headword in
+                    tutor.explainDictionaryEntry(headword)
+                    selectedTab = 3
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .transition(.opacity.combined(with: .move(edge: .bottom)))
-            .animation(.snappy(duration: 0.28), value: selectedTab)
-            .onChange(of: selectedTab) { _, _ in
-                isTutorComposerFocused = false
-                isDictionarySearchFocused = false
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !isTutorComposerFocused {
-                GlassEffectContainer(spacing: 12) {
-                    HStack(spacing: 4) {
-                        TabButton(icon: "character.book.closed.fill", label: "Dictionary", isSelected: selectedTab == 0, selectionNamespace: selectionNamespace) { selectTab(0) }
-                            .glassEffectID(0, in: glassNamespace)
-                        TabButton(icon: "book.fill", label: "Learn", isSelected: selectedTab == 1, selectionNamespace: selectionNamespace) { selectTab(1) }
-                            .glassEffectID(1, in: glassNamespace)
-                        TabButton(icon: "house.fill", label: "Home", isSelected: selectedTab == 2, selectionNamespace: selectionNamespace) { selectTab(2) }
-                            .glassEffectID(2, in: glassNamespace)
-                        TabButton(icon: "person.fill", label: "Agneta", isSelected: selectedTab == 3, selectionNamespace: selectionNamespace) { selectTab(3) }
-                            .glassEffectID(3, in: glassNamespace)
-                        TabButton(icon: "leaf.fill", label: "Collect", isSelected: selectedTab == 4, selectionNamespace: selectionNamespace) { selectTab(4) }
-                            .glassEffectID(4, in: glassNamespace)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 10)
-                    .background(CozyTheme.linenCream.opacity(0.9), in: Capsule())
-                    .glassEffect(.regular.interactive(), in: Capsule())
-                    .shadow(color: CozyTheme.espressoBrown.opacity(0.08), radius: 16, x: 0, y: 6)
-                }
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(.snappy(duration: 0.25), value: isTutorComposerFocused)
-    }
-
-    private func selectTab(_ tab: Int) {
-        withAnimation(.snappy(duration: 0.28)) {
-            selectedTab = tab
-        }
-    }
-}
-
-struct TabButton: View {
-    let icon: String
-    let label: String
-    let isSelected: Bool
-    var selectionNamespace: Namespace.ID
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .semibold))
-                    .symbolRenderingMode(.hierarchical)
-                    .frame(height: 24)
-                Text(label)
-                    .font(.caption2.weight(.semibold))
-            }
-            .foregroundStyle(isSelected ? CozyTheme.forestMoss : CozyTheme.mutedCocoa)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 7)
-            .background {
-                if isSelected {
-                    Capsule()
-                        .fill(CozyTheme.forestMoss.opacity(0.12))
-                        .matchedGeometryEffect(id: "selected-tab", in: selectionNamespace)
+            Tab("Learn", systemImage: "book.fill", value: 1) {
+                LearnPathView { tip in
+                    tutor.explainGrammarTip(tip)
+                    selectedTab = 3
                 }
             }
-            .scaleEffect(isSelected ? 1.04 : 1.0)
-            .animation(.spring(response: 0.32, dampingFraction: 0.72), value: isSelected)
+            Tab("Home", systemImage: "house.fill", value: 2) {
+                HomeView()
+            }
+            Tab("Agneta", systemImage: "person.fill", value: 3) {
+                SwedishTutorView(isComposerFocused: $isTutorComposerFocused, tutor: tutor)
+            }
+            Tab("Collect", systemImage: "leaf.fill", value: 4) {
+                CollectiblesView()
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .tabViewStyle(.sidebarAdaptable)
+        .tint(CozyTheme.forestMoss)
+        .toolbarBackground(.hidden, for: .tabBar)
+        .toolbar(isTutorComposerFocused ? .hidden : .visible, for: .tabBar)
+        .onChange(of: selectedTab) { _, _ in
+            isTutorComposerFocused = false
+            isDictionarySearchFocused = false
+        }
+        .fontDesign(.rounded)
     }
 }
 
@@ -787,7 +818,7 @@ struct DashboardView: View {
                             Button(action: seedData) {
                                 Label("Load Lessons", systemImage: "arrow.down.circle")
                             }
-                            .buttonStyle(.glass(.regular))
+                            .buttonStyle(.bordered)
                         } else {
                             StreakBadge(streak: stats?.currentStreak ?? 0)
                         }
@@ -833,8 +864,8 @@ struct StreakBadge: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
-        .background(CozyTheme.linenCream.opacity(0.9), in: Capsule())
-        .glassEffect(.regular, in: Capsule())
+        .background(CozyTheme.linenCream, in: Capsule())
+        
         .shadow(color: CozyTheme.espressoBrown.opacity(0.06), radius: 6, x: 0, y: 2)
         .onAppear { pulsing = streak > 0 }
         .onChange(of: streak) { _, new in withAnimation { pulsing = new > 0 } }
@@ -871,9 +902,9 @@ struct LessonRow: View {
                     .foregroundStyle(CozyTheme.espressoBrown)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(CozyTheme.linenCream.opacity(0.9))
+                    .background(CozyTheme.linenCream)
                     .clipShape(Capsule())
-                    .overlay(Capsule().strokeBorder(CozyTheme.toastedAlmond, lineWidth: 1))
+                    .overlay(Capsule().strokeBorder(CozyTheme.surfaceOutline))
                     .padding(.top, 2)
             }
 
@@ -892,8 +923,8 @@ struct LessonRow: View {
         }
         .padding(.vertical, 14)
         .padding(.horizontal, 16)
-        .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
-        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22))
+        .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 22))
+        
         .shadow(color: CozyTheme.espressoBrown.opacity(0.05), radius: 10, x: 0, y: 4)
     }
 }
@@ -940,8 +971,8 @@ struct LessonCatalogueView: View {
                                         .foregroundStyle(CozyTheme.mutedCocoa.opacity(0.7))
                                 }
                                 .padding(.vertical, 14).padding(.horizontal, 16)
-                                .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
-                                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22))
+                                .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 22))
+                                
                                 .shadow(color: CozyTheme.espressoBrown.opacity(0.05), radius: 10, x: 0, y: 4)
                             }
                             .buttonStyle(.plain)
@@ -970,8 +1001,8 @@ struct LessonCatalogueView: View {
                                     .foregroundStyle(CozyTheme.mutedCocoa.opacity(0.7))
                             }
                             .padding(.vertical, 14).padding(.horizontal, 16)
-                            .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
-                            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22))
+                            .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 22))
+                            
                             .shadow(color: CozyTheme.espressoBrown.opacity(0.05), radius: 10, x: 0, y: 4)
                         }
                         .buttonStyle(.plain)
@@ -1103,7 +1134,7 @@ struct VerbConjugationTable: View {
                 HeaderCell(text: "Past")
                 HeaderCell(text: "Supine")
             }
-            .background(CozyTheme.linenCream.opacity(0.9))
+            .background(CozyTheme.linenCream)
 
             ForEach(verbs, id: \.infinitive) { verb in
                 HStack(spacing: 0) {
@@ -1116,14 +1147,14 @@ struct VerbConjugationTable: View {
                     DataCell(text: verb.past)
                     DataCell(text: verb.supine)
                 }
-                .background(CozyTheme.linenCream.opacity(0.9))
+                .background(CozyTheme.linenCream)
                 Divider().background(CozyTheme.toastedAlmond)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(CozyTheme.toastedAlmond, lineWidth: 1))
-        .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 16))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(CozyTheme.surfaceOutline))
+        .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 16))
+        
         .shadow(color: CozyTheme.espressoBrown.opacity(0.05), radius: 8, x: 0, y: 3)
     }
 }
@@ -1170,16 +1201,26 @@ struct SectionLabel: View {
 // MARK: - GRAMMAR TIPS VIEW
 struct GrammarTipsView: View {
     @Environment(\.dismiss) private var dismiss
+    let onAskAgneta: ((GrammarTip) -> Void)?
+
+    init(onAskAgneta: ((GrammarTip) -> Void)? = nil) {
+        self.onAskAgneta = onAskAgneta
+    }
 
     var body: some View {
         NavigationStack {
             ZStack {
-                AppBackground()
                 ScrollView {
                     VStack(spacing: 16) {
                         ForEach(GrammarTip.all) { tip in
                             NavigationLink {
-                                GrammarTipDetailView(tip: tip)
+                                if let _ = onAskAgneta {
+                                    GrammarTipDetailView(tip: tip) {
+                                        requestAgneta(for: tip)
+                                    }
+                                } else {
+                                    GrammarTipDetailView(tip: tip)
+                                }
                             } label: {
                                 GrammarTipCard(tip: tip)
                             }
@@ -1199,6 +1240,14 @@ struct GrammarTipsView: View {
                 }
             }
             .scrollContentBackground(.hidden)
+        }
+    }
+
+    private func requestAgneta(for tip: GrammarTip) {
+        guard let onAskAgneta else { return }
+        dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            onAskAgneta(tip)
         }
     }
 }
@@ -1242,8 +1291,8 @@ struct GrammarTipCard: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(16)
-        .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 20))
-        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 20))
+        .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 20))
+        
         .shadow(color: CozyTheme.espressoBrown.opacity(0.05), radius: 8, x: 0, y: 3)
         .contentShape(RoundedRectangle(cornerRadius: 20))
         .accessibilityElement(children: .combine)
@@ -1253,6 +1302,12 @@ struct GrammarTipCard: View {
 
 private struct GrammarTipDetailView: View {
     let tip: GrammarTip
+    let onAskAgneta: (() -> Void)?
+
+    init(tip: GrammarTip, onAskAgneta: (() -> Void)? = nil) {
+        self.tip = tip
+        self.onAskAgneta = onAskAgneta
+    }
 
     var body: some View {
         ZStack {
@@ -1265,7 +1320,7 @@ private struct GrammarTipDetailView: View {
                             .tracking(1)
                             .foregroundStyle(tip.accentColor)
                         Text(tip.title)
-                            .font(.system(size: 30, weight: .bold, design: .serif))
+                            .font(.system(size: 30, weight: .bold, design: .rounded))
                             .foregroundStyle(CozyTheme.espressoBrown)
                         Text(tip.rule)
                             .font(.headline)
@@ -1277,8 +1332,8 @@ private struct GrammarTipDetailView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(20)
-                    .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
+                    .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 22))
+                    
 
                     VStack(alignment: .leading, spacing: 12) {
                         Text("EXAMPLES")
@@ -1303,6 +1358,18 @@ private struct GrammarTipDetailView: View {
                         }
                     }
 
+                    if let onAskAgneta {
+                        Button(action: onAskAgneta) {
+                            Label("Ask Agneta to explain this grammar", systemImage: "sparkles")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(CozyTheme.forestMoss)
+                        .accessibilityHint("Start a new Agneta conversation about this grammar guide")
+                    }
+
                     Text("Tip: read the Swedish example aloud, then notice the word order or ending shown in the rule.")
                         .font(.subheadline.italic())
                         .foregroundStyle(CozyTheme.forestMoss)
@@ -1325,9 +1392,12 @@ struct BookmarkedFlashcardsView: View {
     let words: [SwedishWord]
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @AppStorage("flashcards.showPictures") private var showFlashcardPictures = false
+    @State private var showingAddFlashcard = false
     @State private var studyWords: [SwedishWord]
     @State private var currentIndex = 0
     @State private var isShowingTranslation = false
+    @State private var isShowingPicturePreview = false
     @State private var offset: CGFloat = 0
     @State private var isDone = false
     @State private var showingClearConfirmation = false
@@ -1349,7 +1419,7 @@ struct BookmarkedFlashcardsView: View {
                             .symbolRenderingMode(.hierarchical)
                             .foregroundStyle(CozyTheme.mutedCocoa)
                         Text("No flashcards saved").font(.title3.bold()).foregroundStyle(CozyTheme.espressoBrown)
-                        Text("Save a word from a lesson or dictionary to study it here.")
+                        Text("Add your own Swedish word and translation, or save a word from a lesson or dictionary.")
                             .font(.subheadline).foregroundStyle(CozyTheme.mutedCocoa)
                             .multilineTextAlignment(.center).padding(.horizontal, 32)
                     }
@@ -1360,7 +1430,7 @@ struct BookmarkedFlashcardsView: View {
                             .font(.system(size: 56, weight: .semibold))
                             .symbolRenderingMode(.hierarchical)
                             .foregroundStyle(CozyTheme.forestMoss)
-                        Text("All done!").font(.system(size: 28, weight: .bold, design: .serif)).foregroundStyle(CozyTheme.espressoBrown)
+                        Text("All done!").font(.system(size: 28, weight: .bold, design: .rounded)).foregroundStyle(CozyTheme.espressoBrown)
                         Text("You reviewed all \(studyWords.count) bookmarked word\(studyWords.count == 1 ? "" : "s").")
                             .font(.subheadline).foregroundStyle(CozyTheme.mutedCocoa)
                         Spacer()
@@ -1371,7 +1441,7 @@ struct BookmarkedFlashcardsView: View {
                                 isDone = false
                             }
                         }
-                        .buttonStyle(.glass(.regular))
+                        .buttonStyle(.bordered)
                         .padding(.bottom, 32)
                     }
                 } else {
@@ -1381,8 +1451,8 @@ struct BookmarkedFlashcardsView: View {
                                 .font(.subheadline.bold())
                                 .foregroundStyle(CozyTheme.espressoBrown)
                                 .padding(.horizontal, 14).padding(.vertical, 7)
-                                .background(CozyTheme.linenCream.opacity(0.9), in: Capsule())
-                                .glassEffect(.regular, in: Capsule())
+                                .background(CozyTheme.linenCream, in: Capsule())
+                                
                             Spacer()
                             // Speak the current flashcard word
                             SpeakButton(text: studyWords[currentIndex].text)
@@ -1393,47 +1463,105 @@ struct BookmarkedFlashcardsView: View {
                             .tint(CozyTheme.honeyAmber)
                             .padding(.horizontal, 18)
 
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                if !showFlashcardPictures {
+                                    showFlashcardPictures = true
+                                    isShowingPicturePreview = true
+                                } else {
+                                    isShowingPicturePreview.toggle()
+                                }
+                            }
+                        } label: {
+                            Label(
+                                isShowingPicturePreview ? "Hide picture" : "Preview picture",
+                                systemImage: isShowingPicturePreview ? "eye.slash.fill" : "photo.fill"
+                            )
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(CozyTheme.forestMoss, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 28)
+                        .accessibilityHint("Show or hide the picture without revealing the translation")
+
+                        if showFlashcardPictures && isShowingPicturePreview {
+                            FlashcardArtworkView(word: studyWords[currentIndex])
+                                .frame(height: 155)
+                                .clipShape(RoundedRectangle(cornerRadius: 20))
+                                .padding(.horizontal, 28)
+                                .transition(.opacity.combined(with: .move(edge: .top)))
+                        }
+
                         Spacer()
 
                         // Flashcard — tap to reveal translation
-                        Button {
-                            withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
-                                isShowingTranslation.toggle()
-                            }
-                        } label: {
-                            VStack(spacing: 12) {
-                                Text("Tap to reveal translation")
-                                    .font(.caption.bold())
-                                    .foregroundStyle(CozyTheme.warmTerracotta)
-                                    .textCase(.uppercase)
-                                    .tracking(1.4)
-                                    .opacity(isShowingTranslation ? 0 : 1)
-                                Text(studyWords[currentIndex].text)
-                                    .font(.system(size: 42, weight: .bold, design: .serif))
-                                    .foregroundStyle(CozyTheme.espressoBrown)
-                                Text(studyWords[currentIndex].phoneticGuide)
-                                    .font(.subheadline.italic())
-                                    .foregroundStyle(CozyTheme.mutedCocoa)
-                                if isShowingTranslation {
-                                    Divider().padding(.horizontal, 20)
-                                    Text(studyWords[currentIndex].translation)
-                                        .font(.title2.bold())
-                                        .foregroundStyle(CozyTheme.forestMoss)
-                                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                        VStack(spacing: 0) {
+                            Button {
+                                withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
+                                    isShowingTranslation.toggle()
                                 }
+                            } label: {
+                                VStack(spacing: 12) {
+                                    Text("Tap to reveal translation")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(CozyTheme.warmTerracotta)
+                                        .textCase(.uppercase)
+                                        .tracking(1.4)
+                                        .opacity(isShowingTranslation ? 0 : 1)
+                                    Text(studyWords[currentIndex].text)
+                                        .font(.system(size: 42, weight: .bold, design: .rounded))
+                                        .foregroundStyle(CozyTheme.espressoBrown)
+                                    if !studyWords[currentIndex].phoneticGuide.isEmpty {
+                                        Text(studyWords[currentIndex].phoneticGuide)
+                                            .font(.subheadline.italic())
+                                            .foregroundStyle(CozyTheme.mutedCocoa)
+                                    }
+                                    if isShowingTranslation {
+                                        Divider().padding(.horizontal, 20)
+                                        Text(studyWords[currentIndex].translation)
+                                            .font(.title2.bold())
+                                            .foregroundStyle(CozyTheme.forestMoss)
+                                            .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                                    }
+                                }
+                                .padding(.vertical, 34)
+                                .padding(.horizontal, 24)
+                                .frame(maxWidth: .infinity)
+                                .contentShape(Rectangle())
                             }
-                            .padding(.vertical, 48)
-                            .padding(.horizontal, 24)
-                            .frame(maxWidth: .infinity)
-                            .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 28))
-                            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 28))
-                            .shadow(color: CozyTheme.espressoBrown.opacity(0.08), radius: 14, x: 0, y: 6)
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity)
+                        .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 28))
+                        .clipShape(RoundedRectangle(cornerRadius: 28))
+                        .shadow(color: CozyTheme.espressoBrown.opacity(0.08), radius: 14, x: 0, y: 6)
                         .padding(.horizontal, 18)
+                        .accessibilityHint("Swipe left to remove this flashcard, or swipe right to continue")
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: 28)
+                                .onEnded { value in
+                                    let horizontal = value.translation.width
+                                    guard abs(horizontal) > 90, abs(horizontal) > abs(value.translation.height) * 1.2 else {
+                                        return
+                                    }
+                                    if horizontal < 0 {
+                                        withAnimation(.easeInOut(duration: 0.2)) {
+                                            removeCurrentCard()
+                                        }
+                                    } else if currentIndex < studyWords.count - 1 {
+                                        swipeCard(direction: 1)
+                                    }
+                                }
+                        )
                         .offset(x: offset)
                         .onChange(of: currentIndex) { _, _ in
-                            SwedishSpeechService.shared.speak(studyWords[currentIndex].text)
+                            isShowingPicturePreview = false
+                            if studyWords.indices.contains(currentIndex) {
+                                SwedishSpeechService.shared.speak(studyWords[currentIndex].text)
+                            }
                         }
 
                         Spacer()
@@ -1445,7 +1573,7 @@ struct BookmarkedFlashcardsView: View {
                             } label: {
                                 Label("Previous", systemImage: "arrow.left").font(.headline).foregroundStyle(CozyTheme.espressoBrown)
                             }
-                            .buttonStyle(.glass(.regular))
+                            .buttonStyle(.bordered)
                             .disabled(currentIndex == 0)
 
                             Spacer()
@@ -1458,7 +1586,7 @@ struct BookmarkedFlashcardsView: View {
                                       systemImage: currentIndex < studyWords.count - 1 ? "arrow.right" : "checkmark")
                                     .font(.headline).foregroundStyle(.white)
                             }
-                            .buttonStyle(.glassProminent)
+                            .buttonStyle(.borderedProminent)
                             .tint(CozyTheme.forestMoss)
                         }
                         .padding(.horizontal, 24)
@@ -1470,8 +1598,12 @@ struct BookmarkedFlashcardsView: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    if !studyWords.isEmpty {
-                        Menu {
+                    Menu {
+                        Toggle(isOn: $showFlashcardPictures) {
+                            Label("Enable picture previews", systemImage: "photo")
+                        }
+                        if !studyWords.isEmpty {
+                            Divider()
                             Button(role: .destructive, action: removeCurrentCard) {
                                 Label("Remove This Card", systemImage: "bookmark.slash")
                             }
@@ -1480,16 +1612,36 @@ struct BookmarkedFlashcardsView: View {
                             } label: {
                                 Label("Clear All Flashcards", systemImage: "trash")
                             }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                                .foregroundStyle(CozyTheme.forestMoss)
                         }
-                        .accessibilityLabel("Manage flashcards")
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .foregroundStyle(CozyTheme.forestMoss)
                     }
+                    .accessibilityLabel("Flashcard settings")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }.foregroundStyle(CozyTheme.forestMoss)
+                    HStack(spacing: 16) {
+                        Button {
+                            showingAddFlashcard = true
+                        } label: {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.title3)
+                                .foregroundStyle(CozyTheme.forestMoss)
+                        }
+                        .accessibilityLabel("Add custom flashcard")
+                        Button("Done") { dismiss() }.foregroundStyle(CozyTheme.forestMoss)
+                    }
                 }
+            }
+            .sheet(isPresented: $showingAddFlashcard) {
+                CustomFlashcardForm { newWord in
+                    studyWords.append(newWord)
+                    currentIndex = studyWords.count - 1
+                    isShowingTranslation = false
+                    isDone = false
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
             }
             .confirmationDialog(
                 "Clear all flashcards?",
@@ -1502,6 +1654,9 @@ struct BookmarkedFlashcardsView: View {
                 Text("This removes your saved cards. Your dictionary and lesson words will stay.")
             }
             .scrollContentBackground(.hidden)
+            .onChange(of: showFlashcardPictures) { _, enabled in
+                if !enabled { isShowingPicturePreview = false }
+            }
         }
         .onAppear {
             if !studyWords.isEmpty { SwedishSpeechService.shared.speak(studyWords[0].text) }
@@ -1512,6 +1667,7 @@ struct BookmarkedFlashcardsView: View {
         guard studyWords.indices.contains(currentIndex) else { return }
         let removedWord = studyWords.remove(at: currentIndex)
         removedWord.isBookmarked = false
+        FlashcardArtworkStore.deleteArtwork(for: removedWord)
         if currentIndex >= studyWords.count {
             currentIndex = max(0, studyWords.count - 1)
         }
@@ -1523,6 +1679,7 @@ struct BookmarkedFlashcardsView: View {
     private func clearAllFlashcards() {
         for word in studyWords {
             word.isBookmarked = false
+            FlashcardArtworkStore.deleteArtwork(for: word)
         }
         studyWords.removeAll()
         currentIndex = 0
@@ -1542,49 +1699,142 @@ struct BookmarkedFlashcardsView: View {
     }
 }
 
-// MARK: - COLLECTIBLES
+// MARK: - COLLECT & DECORATE
+private struct LegacyRoomStickerPlacement: Decodable {
+    let id: UUID
+    let roomID: String
+    let stickerID: String
+    let x: Double
+    let y: Double
+}
+
 struct CollectiblesView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Query private var allStats: [UserStats]
+    @Query private var storedPlacements: [RoomStickerPlacement]
+    @AppStorage("tama.room-sticker-placements.v1") private var legacyEncodedPlacements = ""
+    @State private var selectedRoom: DecorRoom?
+    @State private var shelfExpanded = false
+    @State private var didMigratePlacements = false
+
+    private var stickerIDs: [String] {
+        let stats = allStats.first
+        let storedIDs = CollectedSticker.orderedIDs(from: stats?.unlockedFurniture ?? [])
+        let earnedCount = max(storedIDs.count, stats?.completedLessonIDs.count ?? 0)
+        return (0..<earnedCount).map { "sticker-\($0 + 1)" }
+    }
+
+    private var placements: [RoomStickerPlacement] {
+        storedPlacements
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
                 AppBackground()
-                VStack(spacing: 22) {
-                    VStack(spacing: 14) {
-                        ZStack {
-                            Circle().fill(CozyTheme.forestMoss.opacity(0.14)).frame(width: 72, height: 72)
-                            Image(systemName: "leaf.fill")
-                                .font(.system(size: 32, weight: .semibold))
-                                .symbolRenderingMode(.hierarchical)
-                                .foregroundStyle(CozyTheme.forestMoss)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Make yourself at home")
+                                .font(.title2.weight(.bold))
+                                .foregroundStyle(CozyTheme.espressoBrown)
+                            Text("Finish lessons to collect stickers, then make each room your own.")
+                                .font(.subheadline)
+                                .foregroundStyle(CozyTheme.mutedCocoa)
                         }
-                        Text("Your room is cozy and quiet").font(.headline).foregroundStyle(CozyTheme.espressoBrown)
-                        Text("Complete daily Swedish lessons to unlock furniture & botanical decor.")
-                            .font(.subheadline).foregroundStyle(CozyTheme.mutedCocoa)
-                            .multilineTextAlignment(.center).padding(.horizontal, 24)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 18)
+
+                        ForEach(DecorRoom.all) { room in
+                            Button {
+                                selectedRoom = room
+                            } label: {
+                                HStack(spacing: 14) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 18)
+                                            .fill(room.accent.opacity(0.14))
+                                            .frame(width: 62, height: 62)
+                                        Image(systemName: room.symbol)
+                                            .font(.system(size: 25, weight: .medium))
+                                            .symbolRenderingMode(.hierarchical)
+                                            .foregroundStyle(room.accent)
+                                    }
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(room.title)
+                                            .font(.headline.weight(.semibold))
+                                            .foregroundStyle(CozyTheme.espressoBrown)
+                                        Text(room.subtitle)
+                                            .font(.subheadline)
+                                            .foregroundStyle(CozyTheme.mutedCocoa)
+                                        Text("\(decorationCount(for: room)) decorations")
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(room.accent)
+                                    }
+                                    Spacer(minLength: 4)
+                                    Image(systemName: "chevron.right")
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(CozyTheme.mutedCocoa)
+                                }
+                                .padding(14)
+                                .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 22))
+                                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(CozyTheme.surfaceOutline))
+                                .shadow(color: CozyTheme.espressoBrown.opacity(0.045), radius: 8, x: 0, y: 4)
+                                .contentShape(RoundedRectangle(cornerRadius: 22))
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 18)
+                        }
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 290)
-                    .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 26))
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26))
-                    .shadow(color: CozyTheme.espressoBrown.opacity(0.06), radius: 12, x: 0, y: 5)
-                    .padding(.horizontal, 18)
-                    Spacer()
+                    .padding(.bottom, 18)
                 }
-                .padding(.top, 24)
-                .padding(.bottom, 115)
+                .scrollIndicators(.hidden)
+                .scrollContentBackground(.hidden)
+                .background(Color.clear)
             }
-            .navigationTitle("")
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    CozyNavigationTitle(title: "Your Room")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HeaderView(title: "Collect") {
                     ProfileNavigationButton()
                 }
             }
+            .navigationTitle("")
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                StickerShelf(stickerIDs: stickerIDs, isExpanded: $shelfExpanded)
+                    .padding(.bottom, 16)
+            }
+            .fullScreenCover(item: $selectedRoom) { room in
+                DecoratedRoomView(room: room, stickerIDs: stickerIDs)
+            }
+            .task { migrateLegacyPlacements() }
         }
-        .scrollContentBackground(.hidden)
+        .containerBackground(.clear, for: .navigation)
+        .background(.clear)
+    }
+
+    private func migrateLegacyPlacements() {
+        guard !didMigratePlacements else { return }
+        didMigratePlacements = true
+        guard storedPlacements.isEmpty,
+              let data = legacyEncodedPlacements.data(using: .utf8),
+              let legacy = try? JSONDecoder().decode([LegacyRoomStickerPlacement].self, from: data) else { return }
+        for placement in legacy {
+            modelContext.insert(
+                RoomStickerPlacement(
+                    id: placement.id,
+                    roomID: placement.roomID,
+                    stickerID: placement.stickerID,
+                    x: placement.x,
+                    y: placement.y
+                )
+            )
+        }
+        try? modelContext.save()
+    }
+
+    private func decorationCount(for room: DecorRoom) -> Int {
+        storedPlacements.filter { placement in
+            placement.roomID == room.id
+        }.count
     }
 }
 
@@ -1610,7 +1860,6 @@ struct LessonView: View {
     @State private var feedback: (correct: Bool, answer: String)?
     @State private var isLoading = true
     @State private var loadingError: String?
-    @State private var speechSynthesizer = AVSpeechSynthesizer()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query private var savedWords: [SwedishWord]
@@ -1659,7 +1908,7 @@ struct LessonView: View {
                             .foregroundStyle(CozyTheme.espressoBrown)
                             .padding(.horizontal, 18)
                             .padding(.vertical, 10)
-                            .background(CozyTheme.linenCream.opacity(0.9), in: Capsule())
+                            .background(CozyTheme.linenCream, in: Capsule())
                     }
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -1687,7 +1936,7 @@ struct LessonView: View {
                         .foregroundStyle(CozyTheme.espressoBrown)
                         .padding(10)
                 }
-                .buttonStyle(.glass(.regular))
+                .buttonStyle(.bordered)
                 Spacer()
                 VStack(alignment: .trailing, spacing: 3) {
                     Text(lesson.level.title)
@@ -1716,7 +1965,7 @@ struct LessonView: View {
                         .font(.subheadline)
                         .foregroundStyle(CozyTheme.mutedCocoa)
                     Text(question.english)
-                        .font(.system(size: 34, weight: .bold, design: .serif))
+                        .font(.system(size: 34, weight: .bold, design: .rounded))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(CozyTheme.espressoBrown)
                 case .listening:
@@ -1733,7 +1982,7 @@ struct LessonView: View {
                     .buttonStyle(.plain)
                 case .translation:
                     Text(question.english)
-                        .font(.system(size: 34, weight: .bold, design: .serif))
+                        .font(.system(size: 34, weight: .bold, design: .rounded))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(CozyTheme.espressoBrown)
                     Text("Choose the Swedish translation")
@@ -1744,7 +1993,7 @@ struct LessonView: View {
                         .font(.subheadline)
                         .foregroundStyle(CozyTheme.mutedCocoa)
                     Text("“\(question.english)”")
-                        .font(.system(size: 27, weight: .bold, design: .serif))
+                        .font(.system(size: 27, weight: .bold, design: .rounded))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(CozyTheme.espressoBrown)
                     sentenceBuilder(question)
@@ -1752,8 +2001,8 @@ struct LessonView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(22)
-            .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 26))
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26))
+            .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 26))
+            
             .padding(.horizontal, 18)
 
             if question.type != .sentenceBuilding {
@@ -1766,7 +2015,7 @@ struct LessonView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 15)
                         }
-                        .buttonStyle(.glass(.regular))
+                        .buttonStyle(.bordered)
                         .disabled(feedback != nil)
                     }
                 }
@@ -1787,7 +2036,7 @@ struct LessonView: View {
                         .foregroundStyle(CozyTheme.espressoBrown)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 7)
-                        .background(CozyTheme.linenCream.opacity(0.9), in: Capsule())
+                        .background(CozyTheme.linenCream, in: Capsule())
                 }
                 if builtSentence.isEmpty {
                     Text("Tap words below")
@@ -1808,7 +2057,7 @@ struct LessonView: View {
                             .foregroundStyle(CozyTheme.espressoBrown)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 9)
-                            .background(CozyTheme.linenCream.opacity(0.9), in: Capsule())
+                            .background(CozyTheme.linenCream, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(tokenIsUsed(token, question: question))
@@ -1844,7 +2093,7 @@ struct LessonView: View {
                 .font(.system(size: 44, weight: .semibold))
                 .foregroundStyle(CozyTheme.warmTerracotta)
             Text("Lesson complete")
-                .font(.system(size: 30, weight: .bold, design: .serif))
+                .font(.system(size: 30, weight: .bold, design: .rounded))
                 .foregroundStyle(CozyTheme.espressoBrown)
             Text("\(correctCount) of \(lesson.questions.count) correct · \(successRate(for: lesson))% success")
                 .font(.headline)
@@ -1862,7 +2111,7 @@ struct LessonView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
             }
-            .buttonStyle(.glassProminent)
+            .buttonStyle(.borderedProminent)
             .tint(CozyTheme.forestMoss)
             .padding(.horizontal, 28)
             Button("Back to lessons") { dismiss() }
@@ -1947,10 +2196,7 @@ struct LessonView: View {
     }
 
     private func speak(_ text: String) {
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: "sv-SE")
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.9
-        speechSynthesizer.speak(utterance)
+        SwedishSpeechService.shared.speak(text)
     }
 }
 
@@ -1969,8 +2215,8 @@ struct FeedbackBanner: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 20)
-        .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 24))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
+        .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 24))
+        
         .shadow(color: CozyTheme.espressoBrown.opacity(0.08), radius: 14, x: 0, y: 6)
         .padding(.horizontal, 18)
         .frame(maxHeight: .infinity, alignment: .bottom)
@@ -1998,7 +2244,7 @@ struct FinishView: View {
 
             VStack(spacing: 6) {
                 Text("Lektion Klar! 🎉")
-                    .font(.system(size: 28, weight: .bold, design: .serif))
+                    .font(.system(size: 28, weight: .bold, design: .rounded))
                     .foregroundStyle(CozyTheme.espressoBrown)
                 Text("\(score) of \(total) correct")
                     .font(.title3)
@@ -2018,8 +2264,8 @@ struct FinishView: View {
             }
             .frame(width: 115, height: 115)
             .padding()
-            .background(CozyTheme.linenCream.opacity(0.9), in: Circle())
-            .glassEffect(.regular, in: Circle())
+            .background(CozyTheme.linenCream, in: Circle())
+            
             .shadow(color: CozyTheme.espressoBrown.opacity(0.06), radius: 10, x: 0, y: 4)
 
             Spacer()
@@ -2031,12 +2277,293 @@ struct FinishView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
             }
-            .buttonStyle(.glassProminent)
+            .buttonStyle(.borderedProminent)
             .tint(CozyTheme.forestMoss)
             .padding(.horizontal, 36)
             .padding(.bottom, 38)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct CustomFlashcardForm: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @State private var swedishWord = ""
+    @State private var englishMeaning = ""
+    @State private var pronunciation = ""
+    @State private var saveError: String?
+
+    let onAdd: (SwedishWord) -> Void
+
+    private var canSave: Bool {
+        !swedishWord.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !englishMeaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                AppBackground()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Add a Swedish word and its meaning. We’ll find a matching picture when you’re online.")
+                            .font(.subheadline)
+                            .foregroundStyle(CozyTheme.mutedCocoa)
+
+                        TextField("Swedish word", text: $swedishWord)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .customFlashcardFieldStyle()
+                            .accessibilityLabel("Swedish word")
+
+                        TextField("English meaning", text: $englishMeaning)
+                            .textInputAutocapitalization(.sentences)
+                            .customFlashcardFieldStyle()
+                            .accessibilityLabel("English meaning")
+
+                        TextField("Pronunciation (optional)", text: $pronunciation)
+                            .textInputAutocapitalization(.never)
+                            .customFlashcardFieldStyle()
+                            .accessibilityLabel("Pronunciation, optional")
+
+                        if let saveError {
+                            Text(saveError)
+                                .font(.footnote)
+                                .foregroundStyle(CozyTheme.warmTerracotta)
+                                .accessibilityLabel("Error: \(saveError)")
+                        }
+
+                        Button {
+                            saveFlashcard()
+                        } label: {
+                            Label("Add flashcard", systemImage: "plus.circle.fill")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(CozyTheme.forestMoss)
+                        .disabled(!canSave)
+                    }
+                    .padding(20)
+                }
+            }
+            .navigationTitle("New flashcard")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") { dismiss() }
+                        .foregroundStyle(CozyTheme.forestMoss)
+                }
+            }
+        }
+    }
+
+    private func saveFlashcard() {
+        let newWord = SwedishWord(
+            text: swedishWord.trimmingCharacters(in: .whitespacesAndNewlines),
+            translation: englishMeaning.trimmingCharacters(in: .whitespacesAndNewlines),
+            phoneticGuide: pronunciation.trimmingCharacters(in: .whitespacesAndNewlines),
+            audioFileName: "",
+            lessonID: "custom",
+            isBookmarked: true
+        )
+        modelContext.insert(newWord)
+        do {
+            try modelContext.save()
+            onAdd(newWord)
+            dismiss()
+        } catch {
+            modelContext.delete(newWord)
+            saveError = "Couldn’t save this flashcard. Please try again."
+        }
+    }
+}
+
+private extension View {
+    func customFlashcardFieldStyle() -> some View {
+        padding(.horizontal, 14)
+            .padding(.vertical, 13)
+            .background(CozyTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(CozyTheme.surfaceOutline))
+    }
+}
+
+private struct FlashcardArtworkView: View {
+    let word: SwedishWord
+    @State private var artwork: UIImage?
+    @State private var sourceURL: URL?
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            if let artwork {
+                Image(uiImage: artwork)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 180)
+                    .clipped()
+            } else {
+                ZStack {
+                    LinearGradient(
+                        colors: [CozyTheme.honeyAmber.opacity(0.35), CozyTheme.softOlive.opacity(0.25)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    Text(FlashcardEmoji.forWord(word))
+                        .font(.system(size: 82))
+                        .accessibilityHidden(true)
+                }
+            }
+
+            if let sourceURL {
+                Link(destination: sourceURL) {
+                    Label("Image source & license", systemImage: "info.circle")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                }
+                .padding(10)
+                .accessibilityLabel("Open Wikimedia Commons image source and license")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 180)
+        .clipped()
+        .task(id: word.id) {
+            guard word.lessonID == "custom" || word.lessonID == "dictionary" else { return }
+            let result = await FlashcardArtworkStore.loadOrFetch(for: word)
+            artwork = result.image
+            sourceURL = result.sourceURL
+        }
+    }
+}
+
+private enum FlashcardEmoji {
+    static func forWord(_ word: SwedishWord) -> String {
+        let context = "\(word.text) \(word.translation)"
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+
+        let matches: [([String], String)] = [
+            (["apple", "fruit", "apples"], "🍎"), (["coffee", "kaffe", "cafe", "fika"], "☕️"),
+            (["bread", "brod", "toast"], "🍞"), (["food", "meal", "eat", "mat"], "🍽️"),
+            (["water", "vatten", "drink"], "💧"), (["dog", "hund", "puppy"], "🐕"),
+            (["cat", "katt", "kitten"], "🐈"), (["house", "home", "hus", "room"], "🏠"),
+            (["book", "bok", "read", "language"], "📚"), (["sun", "sol", "weather"], "☀️"),
+            (["rain", "regn", "storm"], "🌧️"), (["snow", "sno", "winter", "ice"], "❄️"),
+            (["car", "bil", "drive"], "🚗"), (["train", "tag", "travel", "journey"], "🚆"),
+            (["tree", "trad", "forest", "skog"], "🌳"), (["flower", "blomma", "plant"], "🌷"),
+            (["love", "alska", "heart"], "❤️"), (["family", "familj", "mother", "father"], "👨‍👩‍👧"),
+            (["school", "skola", "study", "learn"], "🏫"), (["music", "musik", "song"], "🎵"),
+            (["happy", "glad", "joy"], "😊"), (["sad", "ledsen", "cry"], "😢"),
+            (["work", "job", "arbete"], "💼"), (["money", "pengar", "buy", "shop"], "🛍️")
+        ]
+
+        return matches.first { item in
+            item.0.contains { keyword in context.contains(keyword) }
+        }?.1 ?? "💬"
+    }
+}
+
+@MainActor
+enum FlashcardArtworkStore {
+    struct Result {
+        let image: UIImage?
+        let sourceURL: URL?
+    }
+
+    private struct SearchResponse: Decodable {
+        struct Query: Decodable {
+            struct Page: Decodable {
+                struct ImageInfo: Decodable {
+                    let thumburl: URL?
+                    let descriptionurl: URL?
+                }
+
+                let imageinfo: [ImageInfo]?
+            }
+
+            let pages: [String: Page]?
+        }
+
+        let query: Query?
+    }
+
+    private static var artworkDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("FlashcardArtwork", isDirectory: true)
+    }
+
+    static func deleteArtwork(for word: SwedishWord) {
+        let imageFile = artworkDirectory.appendingPathComponent("\(word.id.uuidString).image")
+        let sourceFile = artworkDirectory.appendingPathComponent("\(word.id.uuidString).source")
+        try? FileManager.default.removeItem(at: imageFile)
+        try? FileManager.default.removeItem(at: sourceFile)
+    }
+
+    static func loadOrFetch(for word: SwedishWord) async -> Result {
+        let imageFile = artworkDirectory.appendingPathComponent("\(word.id.uuidString).image")
+        let sourceFile = artworkDirectory.appendingPathComponent("\(word.id.uuidString).source")
+        if let data = try? Data(contentsOf: imageFile), let image = UIImage(data: data) {
+            let source = try? String(contentsOf: sourceFile, encoding: .utf8)
+            return Result(image: image, sourceURL: source.flatMap(URL.init(string:)))
+        }
+
+        let searchTerm = word.translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? word.text
+            : word.translation
+        guard var components = URLComponents(string: "https://commons.wikimedia.org/w/api.php") else {
+            return Result(image: nil, sourceURL: nil)
+        }
+        components.queryItems = [
+            URLQueryItem(name: "action", value: "query"),
+            URLQueryItem(name: "generator", value: "search"),
+            URLQueryItem(name: "gsrsearch", value: searchTerm),
+            URLQueryItem(name: "gsrnamespace", value: "6"),
+            URLQueryItem(name: "gsrlimit", value: "1"),
+            URLQueryItem(name: "prop", value: "imageinfo"),
+            URLQueryItem(name: "iiprop", value: "url"),
+            URLQueryItem(name: "iiurlwidth", value: "600"),
+            URLQueryItem(name: "format", value: "json")
+        ]
+        guard let apiURL = components.url else { return Result(image: nil, sourceURL: nil) }
+
+        do {
+            var request = URLRequest(url: apiURL)
+            request.setValue("SwedishLanguageApp/1.0 (flashcard images)", forHTTPHeaderField: "User-Agent")
+            let (responseData, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                return Result(image: nil, sourceURL: nil)
+            }
+            let search = try JSONDecoder().decode(SearchResponse.self, from: responseData)
+            guard
+                let imageInfo = search.query?.pages?.values.first?.imageinfo?.first,
+                let thumbnailURL = imageInfo.thumburl,
+                let sourceURL = imageInfo.descriptionurl
+            else {
+                return Result(image: nil, sourceURL: nil)
+            }
+
+            let (imageData, imageResponse) = try await URLSession.shared.data(from: thumbnailURL)
+            guard
+                (imageResponse as? HTTPURLResponse)?.statusCode == 200,
+                imageData.count <= 5_000_000,
+                !Task.isCancelled,
+                let image = UIImage(data: imageData)
+            else {
+                return Result(image: nil, sourceURL: nil)
+            }
+
+            try FileManager.default.createDirectory(at: artworkDirectory, withIntermediateDirectories: true)
+            try imageData.write(to: imageFile, options: .atomic)
+            try sourceURL.absoluteString.write(to: sourceFile, atomically: true, encoding: .utf8)
+            return Result(image: image, sourceURL: sourceURL)
+        } catch {
+            return Result(image: nil, sourceURL: nil)
+        }
     }
 }
 

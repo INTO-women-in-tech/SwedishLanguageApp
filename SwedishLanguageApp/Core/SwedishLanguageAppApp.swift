@@ -14,7 +14,8 @@ struct SwedishLanguageApp: App {
         let schema = Schema([
             SwedishWord.self,
             UserStats.self,
-            StudyTheme.self
+            StudyTheme.self,
+            RoomStickerPlacement.self
         ])
         let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
 
@@ -27,8 +28,6 @@ struct SwedishLanguageApp: App {
 
     var body: some Scene {
         WindowGroup {
-            // This is the first screen the user sees.
-            // It must be the MainTabView we built in AppViews.swift
             MainTabView()
         }
         // This connects the 'Brain' to the entire app.

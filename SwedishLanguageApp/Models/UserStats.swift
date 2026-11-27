@@ -41,6 +41,8 @@ final class UserStats {
         // Track completed lesson ID if provided
         if let id = lessonID, !completedLessonIDs.contains(id) {
             completedLessonIDs.append(id)
+            let stickerCount = unlockedFurniture.filter { $0.hasPrefix("sticker-") }.count
+            unlockedFurniture.append("sticker-\(stickerCount + 1)")
         }
     }
 }

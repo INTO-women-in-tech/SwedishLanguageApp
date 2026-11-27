@@ -1,29 +1,34 @@
 import AVFoundation
 import SwiftUI
 
-private final class CallRingtonePlayer {
+private final class CallRingtonePlayer: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "app.tama.call-ringtone", qos: .userInitiated)
     private var player: AVAudioPlayer?
 
     func start() {
-        guard player == nil, let data = makeRingtoneWave() else { return }
-        do {
-            let audioSession = AVAudioSession.sharedInstance()
-            try audioSession.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .duckOthers])
-            try audioSession.setActive(true)
-            let ringtone = try AVAudioPlayer(data: data, fileTypeHint: AVFileType.wav.rawValue)
-            ringtone.numberOfLoops = -1
-            ringtone.volume = 0.45
-            ringtone.prepareToPlay()
-            ringtone.play()
-            player = ringtone
-        } catch {
-            player = nil
+        queue.async { [weak self] in
+            guard let self, self.player == nil, let data = self.makeRingtoneWave() else { return }
+            do {
+                let audioSession = AVAudioSession.sharedInstance()
+                try audioSession.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .duckOthers])
+                try audioSession.setActive(true)
+                let ringtone = try AVAudioPlayer(data: data, fileTypeHint: AVFileType.wav.rawValue)
+                ringtone.numberOfLoops = -1
+                ringtone.volume = 0.45
+                ringtone.prepareToPlay()
+                ringtone.play()
+                self.player = ringtone
+            } catch {
+                self.player = nil
+            }
         }
     }
 
     func stop() {
-        player?.stop()
-        player = nil
+        queue.async { [weak self] in
+            self?.player?.stop()
+            self?.player = nil
+        }
     }
 
     private func makeRingtoneWave() -> Data? {
@@ -160,7 +165,7 @@ struct TamaCallView: View {
 
                 Spacer()
 
-                HStack(spacing: 64) {
+                HStack(spacing: 48) {
                     callControl(
                         symbol: tutor.isMuted ? "mic.slash.fill" : "mic.fill",
                         title: tutor.isMuted ? "Muted" : "Mute",
@@ -180,7 +185,8 @@ struct TamaCallView: View {
                     }
                     .accessibilityLabel("End call with Agneta")
                 }
-                .padding(.bottom, 42)
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 30)
             }
             .padding(.horizontal, 24)
         }
@@ -190,12 +196,6 @@ struct TamaCallView: View {
                 isPulsing = true
             }
             ringtone.start()
-            do {
-                try await Task.sleep(for: .seconds(4.5))
-            } catch {
-                return
-            }
-            guard !Task.isCancelled else { return }
             if !tutor.isConversationMode {
                 tutor.toggleConversation()
             }
@@ -239,7 +239,8 @@ struct TamaCallView: View {
                     .font(.caption.weight(.medium))
             }
             .foregroundStyle(.white)
-            .frame(width: 76)
+            .frame(width: 88)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

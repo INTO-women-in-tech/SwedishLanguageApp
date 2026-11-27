@@ -1,6 +1,6 @@
 import Foundation
 
-struct FolketsDictionaryEntry: Identifiable, Sendable {
+nonisolated struct FolketsDictionaryEntry: Identifiable, Sendable {
     struct Example: Sendable {
         let swedish: String
         let english: String?
@@ -77,7 +77,7 @@ struct FolketsDictionaryEntry: Identifiable, Sendable {
     }
 }
 
-private struct JSONEntry: Decodable {
+private nonisolated struct JSONEntry: Decodable {
     let translations: [String]?
     let category: String?
     let definitions: [String]?
@@ -101,7 +101,7 @@ private struct JSONEntry: Decodable {
     }
 }
 
-private struct JSONPhrase: Decodable {
+private nonisolated struct JSONPhrase: Decodable {
     let swedish: String?
     let english: String?
 
@@ -116,7 +116,7 @@ private struct JSONPhrase: Decodable {
     }
 }
 
-private struct JSONSynonym: Decodable {
+private nonisolated struct JSONSynonym: Decodable {
     let word: String?
     let rating: String?
 
@@ -179,6 +179,23 @@ actor FolketsDictionaryStore {
 
         guard let entries else { throw FolketsDictionaryError.invalidJSON }
         return entries.filter { $0.alphabetIndex == letter }
+    }
+
+    func entry(forHeadword headword: String) throws -> FolketsDictionaryEntry? {
+        if entries == nil {
+            entries = try Self.loadEntries()
+        }
+
+        guard let entries else { throw FolketsDictionaryError.invalidJSON }
+        let normalized = Self.normalizedHeadword(headword)
+        return entries.first { Self.normalizedHeadword($0.headword) == normalized }
+    }
+
+    private static func normalizedHeadword(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "sv_SE"))
     }
 
     private static func loadEntries() throws -> [FolketsDictionaryEntry] {

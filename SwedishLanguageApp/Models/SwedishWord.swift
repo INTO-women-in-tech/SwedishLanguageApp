@@ -2,6 +2,7 @@ import Foundation
 import SwiftData
 import UIKit
 
+
 @Model
 final class SwedishWord {
     @Attribute(.unique) var id: UUID

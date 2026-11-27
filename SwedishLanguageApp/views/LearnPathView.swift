@@ -30,11 +30,16 @@ private struct LessonTrack: Identifiable {
 }
 
 struct LearnPathView: View {
+    let onAskAgneta: (GrammarTip) -> Void
     @Query private var allWords: [SwedishWord]
     @Query private var allStats: [UserStats]
     @Environment(\.modelContext) private var modelContext
     @State private var showingFlashcards = false
     @State private var showingGrammar = false
+
+    init(onAskAgneta: @escaping (GrammarTip) -> Void = { _ in }) {
+        self.onAskAgneta = onAskAgneta
+    }
 
     private var stats: UserStats? { allStats.first }
     private var completedIDs: Set<String> { Set(stats?.completedLessonIDs ?? []) }
@@ -76,15 +81,13 @@ struct LearnPathView: View {
                                 LearnShortcut(
                                     title: dueWords.isEmpty ? "Saved words" : "Daily review",
                                     detail: dueWords.isEmpty
-                                        ? (bookmarkedWords.isEmpty ? "Save words to review them" : "\(bookmarkedWords.count) saved")
+                                        ? (bookmarkedWords.isEmpty ? "Create a custom flashcard" : "\(bookmarkedWords.count) saved")
                                         : "\(dueWords.count) saved words ready to review",
                                     symbol: "bookmark.fill",
                                     tint: CozyTheme.honeyAmber
                                 )
                             }
                             .buttonStyle(.plain)
-                            .disabled(reviewWords.isEmpty)
-                            .opacity(reviewWords.isEmpty ? 0.75 : 1)
 
                             Button { showingGrammar = true } label: {
                                 LearnShortcut(
@@ -136,33 +139,37 @@ struct LearnPathView: View {
                             .padding(.horizontal, 18)
                     }
                     .padding(.horizontal, 18)
-                    .padding(.top, 10)
-                    .padding(.bottom, 120)
+                    .padding(.top, 14)
+                    .padding(.bottom, 24)
                 }
                 .scrollIndicators(.hidden)
+                .scrollContentBackground(.hidden)
+                .background(Color.clear)
             }
-            .navigationTitle("")
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    CozyNavigationTitle(title: "Learn")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HeaderView(title: "Learn") {
                     ProfileNavigationButton()
                 }
             }
+            .navigationTitle("")
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingFlashcards) {
                 BookmarkedFlashcardsView(words: reviewWords)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $showingGrammar) {
-                GrammarTipsView()
+                GrammarTipsView(onAskAgneta: { tip in
+                    showingGrammar = false
+                    onAskAgneta(tip)
+                })
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
         }
+        .containerBackground(.clear, for: .navigation)
         .scrollContentBackground(.hidden)
+        .background(.clear)
     }
 
     private var pathOverview: some View {
@@ -174,7 +181,7 @@ struct LearnPathView: View {
                         .tracking(1.2)
                         .foregroundStyle(CozyTheme.warmTerracotta)
                     Text("One small lesson at a time.")
-                        .font(.system(size: 27, weight: .bold, design: .serif))
+                        .font(.system(size: 27, weight: .bold, design: .rounded))
                         .foregroundStyle(CozyTheme.espressoBrown)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -234,16 +241,16 @@ struct LearnPathView: View {
                             .foregroundStyle(CozyTheme.forestMoss)
                     }
                     .padding(13)
-                    .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 18))
-                    .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 18))
+                    .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(CozyTheme.surfaceOutline))
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(18)
-                    .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 25))
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 25))
-        .overlay(RoundedRectangle(cornerRadius: 25).strokeBorder(CozyTheme.toastedAlmond.opacity(0.7)))
+                    .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 25))
+                    
+        .overlay(RoundedRectangle(cornerRadius: 25).strokeBorder(CozyTheme.surfaceOutline))
         .shadow(color: CozyTheme.espressoBrown.opacity(0.05), radius: 12, x: 0, y: 5)
     }
 
@@ -266,14 +273,14 @@ struct LearnPathView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
             }
-            .buttonStyle(.glassProminent)
+            .buttonStyle(.borderedProminent)
             .tint(CozyTheme.forestMoss)
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 23))
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 23))
-        .overlay(RoundedRectangle(cornerRadius: 23).strokeBorder(CozyTheme.toastedAlmond.opacity(0.65)))
+                    .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 23))
+                    
+        .overlay(RoundedRectangle(cornerRadius: 23).strokeBorder(CozyTheme.surfaceOutline))
     }
 
     private func loadStarterVocabulary() {
@@ -418,9 +425,9 @@ private struct LessonPathCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 21))
-                    .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 21))
-        .overlay(RoundedRectangle(cornerRadius: 21).strokeBorder(CozyTheme.toastedAlmond.opacity(0.6)))
+                    .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 21))
+                    
+        .overlay(RoundedRectangle(cornerRadius: 21).strokeBorder(CozyTheme.surfaceOutline))
         .shadow(color: CozyTheme.espressoBrown.opacity(0.045), radius: 8, x: 0, y: 3)
     }
 }
@@ -451,9 +458,9 @@ private struct LearnShortcut: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 17))
-                    .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 17))
-        .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(CozyTheme.toastedAlmond.opacity(0.6)))
+                    .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 17))
+                    
+        .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(CozyTheme.surfaceOutline))
     }
 }
 
@@ -488,7 +495,7 @@ private struct LearnTrackDetailView: View {
                             .tracking(1)
                             .foregroundStyle(lesson.accentColor)
                         Text(lesson.title)
-                            .font(.system(size: 32, weight: .bold, design: .serif))
+                            .font(.system(size: 32, weight: .bold, design: .rounded))
                             .foregroundStyle(CozyTheme.espressoBrown)
                         Text(lesson.subtitle)
                             .font(.body)
@@ -504,8 +511,8 @@ private struct LearnTrackDetailView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(20)
-                    .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 24))
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
+                    .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 24))
+                    
 
                     VStack(alignment: .leading, spacing: 12) {
                         Text("CORE VOCABULARY")
@@ -552,7 +559,7 @@ private struct LearnTrackDetailView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 12)
-                .padding(.bottom, 120)
+                    .padding(.bottom, 24)
             }
             .scrollIndicators(.hidden)
         }
@@ -603,9 +610,9 @@ private struct LearnTrackDetailView: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(CozyTheme.linenCream.opacity(0.9), in: RoundedRectangle(cornerRadius: 19))
-                    .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 19))
-            .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(CozyTheme.toastedAlmond.opacity(0.55)))
+                    .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 19))
+                    
+            .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(CozyTheme.surfaceOutline))
         }
         .buttonStyle(.plain)
     }

@@ -94,7 +94,7 @@ private struct LessonWordSnapshot: Sendable {
     let difficulty: Double
 }
 
-private struct LessonSentence {
+private nonisolated struct LessonSentence {
     let swedish: String
     let english: String
 
