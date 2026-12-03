@@ -6,6 +6,8 @@ enum LessonTaskType: String, CaseIterable, Sendable {
     case listening
     case translation
     case sentenceBuilding
+    case speaking
+    case spelling
 
     var title: String {
         switch self {
@@ -13,6 +15,8 @@ enum LessonTaskType: String, CaseIterable, Sendable {
         case .listening: "Listen and choose"
         case .translation: "Translate to Swedish"
         case .sentenceBuilding: "Build the sentence"
+        case .speaking: "Say the Swedish word"
+        case .spelling: "Spell the Swedish word"
         }
     }
 
@@ -22,6 +26,8 @@ enum LessonTaskType: String, CaseIterable, Sendable {
         case .listening: "ear"
         case .translation: "character.bubble"
         case .sentenceBuilding: "rectangle.split.3x1"
+        case .speaking: "mic.fill"
+        case .spelling: "keyboard.fill"
         }
     }
 }
@@ -147,13 +153,13 @@ actor LessonGenerator {
         let questionTypes: [LessonTaskType]
         switch levelNumber {
         case 1:
-            questionTypes = [.selection, .listening, .selection, .listening]
+            questionTypes = [.selection, .listening, .selection, .listening, .speaking]
         case 2:
-            questionTypes = [.selection, .listening, .translation, .selection, .listening]
+            questionTypes = [.selection, .listening, .translation, .selection, .listening, .speaking]
         case 3:
-            questionTypes = [.selection, .listening, .translation, .sentenceBuilding]
+            questionTypes = [.selection, .listening, .translation, .sentenceBuilding, .speaking, .spelling]
         default:
-            questionTypes = [.listening, .translation, .sentenceBuilding, .selection]
+            questionTypes = [.listening, .translation, .sentenceBuilding, .selection, .speaking, .spelling]
         }
         let distractorPool = levelNumber < 3 ? themeWords : snapshots
         let questions = chosen.enumerated().map { index, word in
@@ -181,11 +187,31 @@ actor LessonGenerator {
             )
         }
 
+        // Ensure at least one speaking and one spelling question per level
+        var finalQuestions = questions
+        if !finalQuestions.contains(where: { $0.type == .speaking }) {
+            finalQuestions.append(LessonQuestion(
+                type: .speaking,
+                targetWordID: chosen[0].id,
+                swedish: chosen[0].swedish,
+                english: chosen[0].english
+            ))
+        }
+        if !finalQuestions.contains(where: { $0.type == .spelling }) {
+            let spellingWord = chosen.count > 1 ? chosen[1] : chosen[0]
+            finalQuestions.append(LessonQuestion(
+                type: .spelling,
+                targetWordID: spellingWord.id,
+                swedish: spellingWord.swedish,
+                english: spellingWord.english
+            ))
+        }
+
         return LessonUnit(
             title: title,
             themeID: themeID,
             level: level,
-            questions: questions
+            questions: finalQuestions
         )
     }
 
@@ -219,101 +245,58 @@ actor LessonGenerator {
             locale: Locale(identifier: "sv_SE")
         )
 
-        switch word.themeID {
-        case "greetings":
-            return LessonSentence(swedish: "Jag säger \(swedish).", english: "I say \(english).")
-        case "numbers":
-            return LessonSentence(swedish: "Jag räknar till \(swedish).", english: "I count to \(english).")
-        case "food":
-            switch key {
-            case "kaffe", "te", "vatten":
-                return LessonSentence(swedish: "Jag dricker \(swedish).", english: "I drink \(english).")
-            case "fika":
-                return LessonSentence(swedish: "Vi tar en fika.", english: "We take a coffee break.")
-            case "meny":
-                return LessonSentence(swedish: "Jag läser menyn.", english: "I read the menu.")
-            case "notan":
-                return LessonSentence(swedish: "Kan jag få notan?", english: "Can I have the bill?")
-            default:
-                return LessonSentence(swedish: "Jag äter \(swedish).", english: "I eat \(english).")
-            }
-        case "travel":
-            switch key {
-            case "vanster":
-                return LessonSentence(swedish: "Sväng till vänster.", english: "Turn left.")
-            case "hoger":
-                return LessonSentence(swedish: "Sväng till höger.", english: "Turn right.")
-            case "rakt fram":
-                return LessonSentence(swedish: "Gå rakt fram.", english: "Go straight ahead.")
-            case "hjalp":
-                return LessonSentence(swedish: "Hjälp mig, tack.", english: "Please help me.")
-            case "tag", "buss":
-                return LessonSentence(swedish: "Jag åker med \(swedish).", english: "I travel by \(english).")
-            case "flygplats":
-                return LessonSentence(swedish: "Var ligger flygplatsen?", english: "Where is the airport?")
-            case "hotell":
-                return LessonSentence(swedish: "Var ligger hotellet?", english: "Where is the hotel?")
-            case "karta":
-                return LessonSentence(swedish: "Har du en karta?", english: "Do you have a map?")
-            case "biljett":
-                return LessonSentence(swedish: "Jag behöver en biljett.", english: "I need a ticket.")
-            default:
-                return LessonSentence(swedish: "Jag reser till \(swedish).", english: "I travel to \(english).")
-            }
-        case "family":
-            if key == "barn" {
-                return LessonSentence(swedish: "Här är mitt barn.", english: "Here is my child.")
-            }
-            return LessonSentence(swedish: "Här är min \(swedish).", english: "Here is my \(english).")
-        case "freetime_hobbies":
-            if key == "tradgard" {
-                return LessonSentence(swedish: "Jag sköter trädgården.", english: "I take care of the garden.")
-            }
-            return activitySentence(swedish: swedish, english: english)
-        case "freetime_sports":
-            switch key {
-            case "fotboll", "tennis":
-                return LessonSentence(swedish: "Jag spelar \(swedish).", english: "I play \(english).")
-            case "skidor":
-                return LessonSentence(swedish: "Jag åker skidor.", english: "I go skiing.")
-            case "gym":
-                return LessonSentence(swedish: "Jag tränar på gym.", english: "I work out at the gym.")
-            default:
-                return activitySentence(swedish: swedish, english: english)
-            }
-        case "freetime_music":
-            switch key {
-            case "musik":
-                return LessonSentence(swedish: "Jag lyssnar på musik.", english: "I listen to music.")
-            case "gitarr", "piano":
-                return LessonSentence(swedish: "Jag spelar \(swedish).", english: "I play the \(english).")
-            case "konst":
-                return LessonSentence(swedish: "Jag tycker om konst.", english: "I enjoy art.")
-            case "teater":
-                return LessonSentence(swedish: "Jag går på teater.", english: "I go to the theatre.")
-            case "konsert":
-                return LessonSentence(swedish: "Jag går på konsert.", english: "I go to a concert.")
-            case "melodin":
-                return LessonSentence(swedish: "Jag kan melodin.", english: "I know the melody.")
-            default:
-                return activitySentence(swedish: swedish, english: english)
-            }
-        default:
-            switch key {
-            case "fritid":
-                return LessonSentence(swedish: "Jag har fritid idag.", english: "I have free time today.")
-            case "hobby":
-                return LessonSentence(swedish: "Jag har en hobby.", english: "I have a hobby.")
-            case "film":
-                return LessonSentence(swedish: "Jag tittar på film.", english: "I watch a movie.")
-            case "spel":
-                return LessonSentence(swedish: "Jag spelar spel.", english: "I play games.")
-            case "laga mat":
-                return LessonSentence(swedish: "Jag gillar att laga mat.", english: "I like cooking.")
-            default:
-                return activitySentence(swedish: swedish, english: english)
-            }
+        // Theme-specific sentence templates with the target word embedded
+        let templates: [String: (String, String)] = [
+            "greetings": ("Jag säger %@.", "I say %@."),
+            "numbers": ("Jag räknar till %@.", "I count to %@."),
+            "food": ("Jag vill ha %@.", "I want %@."),
+            "travel": ("Jag behöver %@.", "I need %@."),
+            "family": ("Här är min %@.", "Here is my %@."),
+            "freetime": ("Jag tycker om %@.", "I like %@."),
+            "freetime_hobbies": ("Jag tycker om %@.", "I like %@."),
+            "freetime_sports": ("Jag tränar %@.", "I train %@."),
+            "freetime_music": ("Jag tycker om %@.", "I like %@."),
+            "weather": ("Idag är det %@.", "Today it is %@."),
+            "shopping": ("Jag vill köpa %@.", "I want to buy %@."),
+            "restaurant": ("Jag vill beställa %@.", "I want to order %@."),
+            "clothing": ("Jag har på mig %@.", "I am wearing %@."),
+            "colors": ("%@ är en fin färg.", "%@ is a nice color."),
+            "time": ("Klockan är %@.", "The time is %@."),
+            "home": ("Jag har en %@ hemma.", "I have a %@ at home."),
+        ]
+
+        // Special-case exact word overrides for more natural sentences
+        let overrides: [String: LessonSentence] = [
+            "greetings|hej": LessonSentence(swedish: "Hej!", english: "Hello!"),
+            "greetings|hej då": LessonSentence(swedish: "Hej då!", english: "Goodbye!"),
+            "greetings|tack": LessonSentence(swedish: "Tack!", english: "Thank you!"),
+            "travel|väster": LessonSentence(swedish: "Sväng till vänster.", english: "Turn left."),
+            "travel|höger": LessonSentence(swedish: "Sväng till höger.", english: "Turn right."),
+            "travel|rakt fram": LessonSentence(swedish: "Gå rakt fram.", english: "Go straight ahead."),
+            "travel|hjälp": LessonSentence(swedish: "Hjälp mig, tack.", english: "Please help me."),
+            "family|barn": LessonSentence(swedish: "Här är mitt barn.", english: "Here is my child."),
+            "freetime_hobbies|trädgård": LessonSentence(swedish: "Jag sköter trädgården.", english: "I take care of the garden."),
+            "freetime_sports|skidor": LessonSentence(swedish: "Jag åker skidor.", english: "I go skiing."),
+            "freetime_sports|gym": LessonSentence(swedish: "Jag tränar på gym.", english: "I work out at the gym."),
+            "freetime_music|musik": LessonSentence(swedish: "Jag lyssnar på musik.", english: "I listen to music."),
+        ]
+
+        // Check exact overrides first
+        let overrideKey = "\(word.themeID)|\(key)"
+        if let override = overrides[overrideKey] {
+            return override
         }
+
+        // Use template if available
+        if let (swedishTemplate, englishTemplate) = templates[word.themeID] {
+            return LessonSentence(
+                swedish: String(format: swedishTemplate, word.swedish.capitalized),
+                english: String(format: englishTemplate, english.capitalized)
+            )
+        }
+
+        // Fallback
+        return activitySentence(swedish: swedish, english: english)
     }
 
     private func activitySentence(swedish: String, english: String) -> LessonSentence {

@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+
+# Xcode user-specific data
+xcuserdata/
+*.xcuserstate
+*.xcuserdatad
+
+# Build output and generated documentation
+.build/
+DerivedData/
+build/
+*.doccarchive
+
+# Swift Package Manager caches
+.swiftpm/
+Packages/

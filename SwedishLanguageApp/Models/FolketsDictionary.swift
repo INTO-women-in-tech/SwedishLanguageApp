@@ -191,6 +191,18 @@ actor FolketsDictionaryStore {
         return entries.first { Self.normalizedHeadword($0.headword) == normalized }
     }
 
+    func entry(forEnglishTranslation translation: String) throws -> FolketsDictionaryEntry? {
+        if entries == nil {
+            entries = try Self.loadEntries()
+        }
+
+        guard let entries else { throw FolketsDictionaryError.invalidJSON }
+        let normalized = Self.normalizedHeadword(translation)
+        return entries.first { entry in
+            entry.translations.contains { Self.normalizedHeadword($0) == normalized }
+        }
+    }
+
     private static func normalizedHeadword(_ value: String) -> String {
         value.trimmingCharacters(in: .whitespacesAndNewlines)
             .split(whereSeparator: \.isWhitespace)

@@ -1,9 +1,11 @@
 import SwiftUI
+import Speech
 import SwiftData
 import UIKit
 import Foundation
 import AVFoundation
 import FoundationModels
+import Combine
 
 // MARK: - SWEDISH SPEECH SERVICE
 @MainActor
@@ -33,7 +35,7 @@ struct SpeakButton: View {
             }
         } label: {
             Image(systemName: "speaker.wave.2.fill")
-                .font(.system(size: 18, weight: .semibold))
+                .font(.system(size: 18, weight: .semibold, design: .default))
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(CozyTheme.forestMoss)
                 .scaleEffect(isAnimating ? 1.2 : 1.0)
@@ -111,6 +113,20 @@ struct CozyTheme {
         light: UIColor(red: 0.48, green: 0.42, blue: 0.38, alpha: 1),
         dark: UIColor(red: 0.69, green: 0.66, blue: 0.61, alpha: 1)
     )
+
+    /// Convert a JSON accent color name to a CozyTheme Color.
+    static func color(from name: String) -> Color {
+        switch name {
+        case "forestMoss": return forestMoss
+        case "softOlive": return softOlive
+        case "warmTerracotta": return warmTerracotta
+        case "honeyAmber": return honeyAmber
+        case "mutedClay": return mutedClay
+        case "warmOat": return warmOat
+        case "toastedAlmond": return toastedAlmond
+        default: return forestMoss
+        }
+    }
 }
 
 struct CozyNavigationTitle: View {
@@ -118,7 +134,7 @@ struct CozyNavigationTitle: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 27, weight: .bold, design: .rounded))
+            .font(.system(size: 27, weight: .bold, design: .default))
             .tracking(-0.35)
             .foregroundStyle(CozyTheme.espressoBrown)
             .lineLimit(1)
@@ -128,48 +144,210 @@ struct CozyNavigationTitle: View {
     }
 }
 
-struct HeaderView<TrailingContent: View>: View {
-    let title: String
+struct HeaderView<TitleContent: View, TrailingContent: View>: View {
+    @ViewBuilder let titleContent: TitleContent
     @ViewBuilder let trailingContent: TrailingContent
+    let showsStudyTimer: Bool
 
-    init(title: String, @ViewBuilder trailingContent: () -> TrailingContent) {
-        self.title = title
+    init(title: String, showsStudyTimer: Bool = true, @ViewBuilder trailingContent: () -> TrailingContent) where TitleContent == CozyNavigationTitle {
+        self.titleContent = CozyNavigationTitle(title: title)
+        self.showsStudyTimer = showsStudyTimer
+        self.trailingContent = trailingContent()
+    }
+
+    init(showsStudyTimer: Bool = true, @ViewBuilder titleContent: () -> TitleContent, @ViewBuilder trailingContent: () -> TrailingContent) {
+        self.titleContent = titleContent()
+        self.showsStudyTimer = showsStudyTimer
         self.trailingContent = trailingContent()
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                CozyNavigationTitle(title: title)
+                titleContent
                     .layoutPriority(1)
+                if showsStudyTimer {
+                    StudyTimerHeaderPill()
+                        .transition(.scale.combined(with: .opacity))
+                }
                 trailingContent
             }
+            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: showsStudyTimer)
             .padding(.horizontal, 20)
             .padding(.top, 20)
             .padding(.bottom, 14)
         }
         .background(CozyTheme.surface.ignoresSafeArea(edges: .top))
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(CozyTheme.surfaceOutline)
-                .frame(height: 1)
-        }
         .shadow(color: CozyTheme.espressoBrown.opacity(0.035), radius: 7, x: 0, y: 3)
     }
 }
 
+@MainActor
+final class StudyTimerModel: ObservableObject {
+    struct Preset: Identifiable {
+        let minutes: Int
+        var id: Int { minutes }
+        var seconds: Int { minutes * 60 }
+        var label: String { "\(minutes) min" }
+    }
+
+    let presets = [Preset(minutes: 5), Preset(minutes: 10), Preset(minutes: 15), Preset(minutes: 25)]
+    @Published var selectedMinutes = 10
+    @Published var totalSeconds = 10 * 60
+    @Published var remainingSeconds = 10 * 60
+    @Published var isRunning = false
+    private var timer: Timer?
+
+    var progress: Double {
+        guard totalSeconds > 0 else { return 0 }
+        return Double(totalSeconds - remainingSeconds) / Double(totalSeconds)
+    }
+
+    var timeString: String {
+        let m = remainingSeconds / 60
+        let s = remainingSeconds % 60
+        return String(format: "%02d:%02d", m, s)
+    }
+
+    var isFinished: Bool { remainingSeconds == 0 && !isRunning && totalSeconds > 0 && progress >= 1 }
+
+    func selectPreset(_ minutes: Int) {
+        guard !isRunning else { return }
+        selectedMinutes = minutes
+        totalSeconds = minutes * 60
+        remainingSeconds = totalSeconds
+    }
+
+    func toggle() {
+        if remainingSeconds == 0 { remainingSeconds = totalSeconds }
+        isRunning ? pause() : start()
+    }
+
+    func start() {
+        guard remainingSeconds > 0 else { return }
+        isRunning = true
+        timer?.invalidate()
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isRunning else { return }
+                if self.remainingSeconds > 0 { self.remainingSeconds -= 1 }
+                if self.remainingSeconds == 0 { self.pause() }
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    func pause() {
+        isRunning = false
+        timer?.invalidate()
+        timer = nil
+    }
+
+    func reset() {
+        pause()
+        remainingSeconds = totalSeconds
+    }
+
+    deinit { timer?.invalidate() }
+}
+struct StudyTimerHeaderPill: View {
+    @EnvironmentObject var model: StudyTimerModel
+    @State private var glow = false
+
+    private var pillGreen: Color {
+        Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.24, green: 0.38, blue: 0.29, alpha: 1)
+                : UIColor(red: 0.32, green: 0.44, blue: 0.34, alpha: 1)
+        })
+    }
+
+    private var shouldShow: Bool {
+        model.isRunning || model.remainingSeconds != model.totalSeconds
+    }
+
+    var body: some View {
+        if shouldShow {
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle()
+                        .stroke(Color.white.opacity(0.22), lineWidth: 2.5)
+                    Circle()
+                        .trim(from: 0, to: model.progress)
+                        .stroke(
+                            Color.white.opacity(model.isRunning ? 0.95 : 0.8),
+                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                        .animation(.easeInOut(duration: 0.25), value: model.progress)
+
+                    if model.isRunning {
+                        Circle()
+                            .fill(CozyTheme.honeyAmber)
+                            .frame(width: 4, height: 4)
+                            .opacity(glow ? 1 : 0.35)
+                    }
+                }
+                .frame(width: 18, height: 18)
+
+                Text(model.timeString)
+                    .font(.system(size: 14, weight: .bold, design: .default))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .contentTransition(.numericText())
+                    .animation(.easeInOut(duration: 0.2), value: model.remainingSeconds)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 12)
+            .frame(height: 42)
+            .background(pillGreen, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(model.isRunning && glow ? 0.18 : 0.10), lineWidth: 1)
+            )
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
+            .onAppear { updateGlow() }
+            .onChange(of: model.isRunning) { _, _ in updateGlow() }
+            .accessibilityLabel("Fokus \(model.timeString)")
+        }
+    }
+
+    private func updateGlow() {
+        if model.isRunning {
+            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
+                glow = true
+            }
+        } else {
+            withAnimation(.easeOut(duration: 0.2)) {
+                glow = false
+            }
+        }
+    }
+}
+
 struct ProfileNavigationButton: View {
+    private var pillGreen: Color {
+        Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.24, green: 0.38, blue: 0.29, alpha: 1)
+                : UIColor(red: 0.32, green: 0.44, blue: 0.34, alpha: 1)
+        })
+    }
+
     var body: some View {
         NavigationLink {
             ProfileView()
         } label: {
-            Image(systemName: "person.crop.circle.fill")
-                .font(.system(size: 22, weight: .semibold))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(CozyTheme.forestMoss)
+            Image(systemName: "person.fill")
+                .font(.system(size: 22, weight: .semibold, design: .default))
+                .foregroundStyle(.white)
                 .frame(width: 42, height: 42)
-                .background(CozyTheme.forestMoss.opacity(0.10), in: Circle())
-                .overlay(Circle().strokeBorder(CozyTheme.surfaceOutline))
+                .background(pillGreen, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.10)))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Open profile")
@@ -522,7 +700,9 @@ struct LessonCatalogue: Identifiable {
 }
 
 extension LessonCatalogue {
-    static let all: [LessonCatalogue] = [
+    /// Lessons that ship with the app. New themes can be added in LessonThemes.json
+    /// without touching Swift, and they are merged in automatically.
+    static let builtIn: [LessonCatalogue] = [
         LessonCatalogue(id: "greetings", title: "Greetings",    subtitle: "Say hello & goodbye",  iconName: "hand.wave.fill",      accentColor: CozyTheme.warmTerracotta, subcategoryIDs: []),
         LessonCatalogue(id: "numbers",   title: "Numbers",      subtitle: "Count 1–20",            iconName: "textformat.123",      accentColor: CozyTheme.forestMoss,    subcategoryIDs: []),
         LessonCatalogue(id: "food",      title: "Food & Drink", subtitle: "Fika & order food",     iconName: "cup.and.saucer.fill", accentColor: CozyTheme.honeyAmber,    subcategoryIDs: []),
@@ -538,11 +718,29 @@ extension LessonCatalogue {
         ),
     ]
 
-    static let subcategories: [LessonCatalogue] = [
+    static let builtInSubcategories: [LessonCatalogue] = [
         LessonCatalogue(id: "freetime_hobbies", title: "Hobbies",      subtitle: "Everyday pastimes",   iconName: "paintpalette.fill", accentColor: CozyTheme.softOlive,     subcategoryIDs: []),
         LessonCatalogue(id: "freetime_sports",  title: "Sports",       subtitle: "Active vocabulary",   iconName: "soccerball",        accentColor: CozyTheme.forestMoss,    subcategoryIDs: []),
         LessonCatalogue(id: "freetime_music",   title: "Music & Arts", subtitle: "Creative vocabulary", iconName: "music.note",        accentColor: CozyTheme.warmTerracotta, subcategoryIDs: []),
     ]
+
+    /// Always reads the current JSON catalogue so themes added later show up.
+    static var all: [LessonCatalogue] {
+        let builtInIDs = Set(builtIn.map(\.id))
+        let dynamicLessons = LessonThemeLoader.shared.toLessonCatalogues()
+            .filter { !builtInIDs.contains($0.id) }
+        return builtIn + dynamicLessons
+    }
+
+    static var subcategories: [LessonCatalogue] {
+        let builtInIDs = Set(builtInSubcategories.map(\.id))
+        let dynamicLessons = LessonThemeLoader.shared.toLessonCatalogues()
+            .filter {
+                ["weather_seasons", "shopping_clothes", "restaurant_food", "freetime_hobbies", "freetime_sports", "freetime_music"].contains($0.id)
+            }
+            .filter { !builtInIDs.contains($0.id) }
+        return builtInSubcategories + dynamicLessons
+    }
 }
 
 // MARK: - SEED DATA
@@ -662,6 +860,90 @@ extension SwedishWord {
             ("Konsert", "Concert",     "/kon-sert/"),
             ("Melodin", "The melody",  "/meh-loh-deen/"),
         ]
+        let weather: [(String, String, String)] = [
+            ("Regn",     "Rain",        "/rejn/"),
+            ("Snö",      "Snow",        "/snoe/"),
+            ("Sol",      "Sun",        "/sool/"),
+            ("Molnigt",  "Cloudy",      "/moln-igt/"),
+            ("Vind",     "Wind",        "/veend/"),
+            ("Kallt",    "Cold",        "/kalt/"),
+            ("Varmt",    "Warm",        "/varmt/"),
+            ("Åska",     "Thunderstorm", "/oh-ska/"),
+            ("Dimma",    "Fog",         "/dim-ma/"),
+            ("Is",       "Ice",         "/ees/"),
+        ]
+        let shopping: [(String, String, String)] = [
+            ("Butik",    "Shop",        "/boo-tik/"),
+            ("Pengar",   "Money",       "/pen-gar/"),
+            ("Pris",     "Price",       "/preis/"),
+            ("Dyr",      "Expensive",   "/deer/"),
+            ("Billig",   "Cheap",       "/bil-li/"),
+            ("Kvitto",   "Receipt",     "/kvit-to/"),
+            ("Kort",     "Card",        "/koort/"),
+            ("Kontanter","Cash",        "/kon-tan-ter/"),
+            ("Erbjudande","Sale",        "/er-boo-yan-de/"),
+            ("Storlek",  "Size",        "/stor-lek/"),
+        ]
+        let restaurant: [(String, String, String)] = [
+            ("Bord",     "Table",       "/boord/"),
+            ("Meny",     "Menu",        "/men-y/"),
+            ("Vatten",   "Water",       "/vat-en/"),
+            ("Kaffe",    "Coffee",      "/kaf-eh/"),
+            ("Macka",    "Sandwich",    "/mak-ah/"),
+            ("Räkning",  "The bill",    "/rek-ning/"),
+            ("Servitör", "Waiter",      "/se-vi-ter/"),
+            ("Bokning",  "Reservation", "/book-ning/"),
+            ("Tallrik",  "Plate",       "/tal-rik/"),
+            ("Bestick",  "Cutlery",     "/be-stick/"),
+        ]
+        let clothing: [(String, String, String)] = [
+            ("Skjorta",  "Shirt",       "/shyor-ta/"),
+            ("Byxor",    "Trousers",    "/byx-or/"),
+            ("Klänning", "Dress",       "/kle-ning/"),
+            ("Jacka",    "Jacket",      "/jak-ka/"),
+            ("Skor",     "Shoes",       "/skor/"),
+            ("Strumpor", "Socks",       "/strum-por/"),
+            ("Hatt",     "Hat",         "/hat/"),
+            ("Vantar",   "Gloves",      "/van-tar/"),
+            ("Sjal",     "Scarf",       "/sjal/"),
+            ("Bälte",    "Belt",        "/bel-te/"),
+        ]
+        let colors: [(String, String, String)] = [
+            ("Röd",      "Red",         "/roed/"),
+            ("Blå",      "Blue",        "/blo/"),
+            ("Grön",     "Green",       "/gron/"),
+            ("Gul",      "Yellow",      "/gool/"),
+            ("Svart",    "Black",       "/svart/"),
+            ("Vit",      "White",       "/vit/"),
+            ("Orange",   "Orange",      "/or-an-ge/"),
+            ("Rosa",     "Pink",        "/ro-sa/"),
+            ("Lila",     "Purple",      "/lee-la/"),
+            ("Brun",     "Brown",       "/broon/"),
+        ]
+        let time: [(String, String, String)] = [
+            ("Timme",    "Hour",        "/tim-me/"),
+            ("Minut",    "Minute",      "/mi-nut/"),
+            ("Sekund",   "Second",      "/se-kund/"),
+            ("Morgon",   "Morning",     "/mor-gon/"),
+            ("Kväll",    "Evening",     "/kve-ll/"),
+            ("Natt",     "Night",       "/nat/"),
+            ("Idag",     "Today",       "/i-dag/"),
+            ("Imorgon",  "Tomorrow",    "/im-mor-gon/"),
+            ("Igår",     "Yesterday",   "/i-goar/"),
+            ("Vecka",    "Week",        "/vek-ka/"),
+        ]
+        let home: [(String, String, String)] = [
+            ("Hus",      "House",       "/hoos/"),
+            ("Lägenhet", "Apartment",   "/leh-gen-het/"),
+            ("Rum",      "Room",        "/room/"),
+            ("Kök",      "Kitchen",     "/shuk/"),
+            ("Sovrum",   "Bedroom",     "/soov-room/"),
+            ("Badrum",   "Bathroom",    "/bad-room/"),
+            ("Stol",     "Chair",       "/stol/"),
+            ("Bord",     "Table",       "/boord/"),
+            ("Säng",     "Bed",         "/seng/"),
+            ("Lampa",    "Lamp",        "/lam-pa/"),
+        ]
 
         func make(_ pairs: [(String, String, String)], id: String) -> [SwedishWord] {
             pairs.map { SwedishWord(text: $0.0, translation: $0.1, phoneticGuide: $0.2, audioFileName: "", lessonID: id) }
@@ -675,6 +957,13 @@ extension SwedishWord {
              + make(freetime_hobbies, id: "freetime_hobbies")
              + make(freetime_sports,  id: "freetime_sports")
              + make(freetime_music,   id: "freetime_music")
+             + make(weather,          id: "weather")
+             + make(shopping,         id: "shopping")
+             + make(restaurant,       id: "restaurant")
+             + make(clothing,         id: "clothing")
+             + make(colors,           id: "colors")
+             + make(time,             id: "time")
+             + make(home,             id: "home")
     }
 
     static let freeTimeVerbs: [VerbConjugation] = [
@@ -732,12 +1021,12 @@ struct MainTabView: View {
     @State private var selectedTab = 2
     @State private var tutor = SwedishTutorModel()
     @State private var isTutorComposerFocused = false
-    @State private var isDictionarySearchFocused = false
+    @StateObject private var studyTimer = StudyTimerModel()
 
     var body: some View {
         TabView(selection: $selectedTab) {
             Tab("Dictionary", systemImage: "character.book.closed.fill", value: 0) {
-                DictionaryView(isSearchFocused: $isDictionarySearchFocused) { headword in
+                DictionaryView { headword in
                     tutor.explainDictionaryEntry(headword)
                     selectedTab = 3
                 }
@@ -760,11 +1049,11 @@ struct MainTabView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .tint(CozyTheme.forestMoss)
-        .toolbarBackground(.hidden, for: .tabBar)
-        .toolbar(isTutorComposerFocused ? .hidden : .visible, for: .tabBar)
+        .toolbarBackground(CozyTheme.linenCream, for: .tabBar)
+        .toolbarBackground(isTutorComposerFocused ? .hidden : .visible, for: .tabBar)
+        .environmentObject(studyTimer)
         .onChange(of: selectedTab) { _, _ in
             isTutorComposerFocused = false
-            isDictionarySearchFocused = false
         }
         .fontDesign(.rounded)
     }
@@ -885,7 +1174,7 @@ struct LessonRow: View {
                     .fill(lesson.accentColor.opacity(0.18))
                     .frame(width: 48, height: 48)
                 Image(systemName: lesson.iconName)
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.system(size: 20, weight: .semibold, design: .default))
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(lesson.accentColor)
             }
@@ -954,7 +1243,7 @@ struct LessonCatalogueView: View {
                                     ZStack {
                                         Circle().fill(CozyTheme.honeyAmber.opacity(0.22)).frame(width: 44, height: 44)
                                         Image(systemName: "bookmark.fill")
-                                            .font(.system(size: 18, weight: .semibold))
+                                            .font(.system(size: 18, weight: .semibold, design: .default))
                                             .foregroundStyle(CozyTheme.honeyAmber)
                                     }
                                     VStack(alignment: .leading, spacing: 2) {
@@ -984,7 +1273,7 @@ struct LessonCatalogueView: View {
                                 ZStack {
                                     Circle().fill(CozyTheme.warmTerracotta.opacity(0.18)).frame(width: 44, height: 44)
                                     Image(systemName: "lightbulb.fill")
-                                        .font(.system(size: 18, weight: .semibold))
+                                        .font(.system(size: 18, weight: .semibold, design: .default))
                                         .foregroundStyle(CozyTheme.warmTerracotta)
                                 }
                                 VStack(alignment: .leading, spacing: 2) {
@@ -1047,7 +1336,11 @@ struct LessonCatalogueView: View {
             }
             .navigationTitle("Learn")
             .sheet(isPresented: $showingFlashcards) { BookmarkedFlashcardsView(words: bookmarkedWords) }
-            .sheet(isPresented: $showingTips) { GrammarTipsView() }
+            .sheet(isPresented: $showingTips) {
+                GrammarTipsView()
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
         }
         .scrollContentBackground(.hidden)
     }
@@ -1210,6 +1503,8 @@ struct GrammarTipsView: View {
     var body: some View {
         NavigationStack {
             ZStack {
+                AppBackground()
+
                 ScrollView {
                     VStack(spacing: 16) {
                         ForEach(GrammarTip.all) { tip in
@@ -1228,18 +1523,19 @@ struct GrammarTipsView: View {
                         }
                     }
                     .padding(.horizontal, 18)
-                    .padding(.top, 8)
-                    .padding(.bottom, 40)
+                    .padding(.top, 16)
+                    .padding(.bottom, 32)
+                }
+                .scrollIndicators(.hidden)
+                .scrollContentBackground(.hidden)
+            }
+            .navigationTitle("")
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HeaderView(title: "Grammar Tips") {
+                    EmptyView()
                 }
             }
-            .navigationTitle("Grammar Tips")
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }.foregroundStyle(CozyTheme.forestMoss)
-                }
-            }
-            .scrollContentBackground(.hidden)
         }
     }
 
@@ -1261,7 +1557,7 @@ struct GrammarTipCard: View {
                 ZStack {
                     Circle().fill(tip.accentColor.opacity(0.18)).frame(width: 40, height: 40)
                     Image(systemName: tip.iconName)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold, design: .default))
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(tip.accentColor)
                 }
@@ -1320,7 +1616,7 @@ private struct GrammarTipDetailView: View {
                             .tracking(1)
                             .foregroundStyle(tip.accentColor)
                         Text(tip.title)
-                            .font(.system(size: 30, weight: .bold, design: .rounded))
+                            .font(.system(size: 30, weight: .bold, design: .default))
                             .foregroundStyle(CozyTheme.espressoBrown)
                         Text(tip.rule)
                             .font(.headline)
@@ -1360,7 +1656,7 @@ private struct GrammarTipDetailView: View {
 
                     if let onAskAgneta {
                         Button(action: onAskAgneta) {
-                            Label("Ask Agneta to explain this grammar", systemImage: "sparkles")
+                            Label("Be Agneta förklara den här grammatiken", systemImage: "sparkles")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
@@ -1390,23 +1686,36 @@ private struct GrammarTipDetailView: View {
 // MARK: - BOOKMARKED FLASHCARDS VIEW
 struct BookmarkedFlashcardsView: View {
     let words: [SwedishWord]
+    let folderName: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
-    @AppStorage("flashcards.showPictures") private var showFlashcardPictures = true
     @State private var showingAddFlashcard = false
+    @State private var showingFolderPicker = false
+    @State private var showingNewFolderPrompt = false
+    @State private var newFolderName = ""
     @State private var studyWords: [SwedishWord]
     @State private var currentIndex = 0
     @State private var isShowingTranslation = false
-    @AppStorage("flashcards.imageOnlyMode") private var isShowingPicturePreview = false
-    @Namespace private var artworkTransition
+    @AppStorage("flashcards.imageOnlyMode") private var picturePreviewMode = false
+    @State private var isShowingPicturePreview = false
+    @State private var isShowingCardText = true
     @State private var offset: CGFloat = 0
+    @State private var dragOffset: CGFloat = 0
     @State private var isAnimatingCardTransition = false
+    @State private var suppressNextCardTap = false
     @State private var isDone = false
     @State private var showingClearConfirmation = false
+    @State private var showingDeleteFolderConfirmation = false
+    @State private var savedFlashcardSets: [String: [String]] = Self.loadSavedSets()
+    @State private var isLoadingFlashcards = true
 
-    init(words: [SwedishWord]) {
+    init(words: [SwedishWord], folderName: String? = nil) {
         self.words = words
+        self.folderName = folderName
         _studyWords = State(initialValue: words)
+        let startsInPicturePreview = UserDefaults.standard.bool(forKey: "flashcards.imageOnlyMode")
+        _isShowingPicturePreview = State(initialValue: startsInPicturePreview)
+        _isShowingCardText = State(initialValue: !startsInPicturePreview)
     }
 
     var body: some View {
@@ -1414,10 +1723,23 @@ struct BookmarkedFlashcardsView: View {
             ZStack {
                 AppBackground()
 
-                if studyWords.isEmpty {
+                if isLoadingFlashcards && !studyWords.isEmpty {
+                    VStack(spacing: 16) {
+                        ProgressView()
+                            .controlSize(.large)
+                            .tint(CozyTheme.forestMoss)
+                        Text("Flashcards are loading")
+                            .font(.title3.bold())
+                            .foregroundStyle(CozyTheme.espressoBrown)
+                        Text("Getting your card images ready…")
+                            .font(.subheadline)
+                            .foregroundStyle(CozyTheme.mutedCocoa)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if studyWords.isEmpty {
                     VStack(spacing: 16) {
                         Image(systemName: "bookmark.slash")
-                            .font(.system(size: 48, weight: .semibold))
+                            .font(.system(size: 48, weight: .semibold, design: .default))
                             .symbolRenderingMode(.hierarchical)
                             .foregroundStyle(CozyTheme.mutedCocoa)
                         Text("No flashcards saved").font(.title3.bold()).foregroundStyle(CozyTheme.espressoBrown)
@@ -1429,17 +1751,28 @@ struct BookmarkedFlashcardsView: View {
                     VStack(spacing: 22) {
                         Spacer()
                         Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 56, weight: .semibold))
+                            .font(.system(size: 56, weight: .semibold, design: .default))
                             .symbolRenderingMode(.hierarchical)
                             .foregroundStyle(CozyTheme.forestMoss)
-                        Text("All done!").font(.system(size: 28, weight: .bold, design: .rounded)).foregroundStyle(CozyTheme.espressoBrown)
+                        Text("All done!").font(.system(size: 28, weight: .bold, design: .default)).foregroundStyle(CozyTheme.espressoBrown)
                         Text("You reviewed all \(studyWords.count) bookmarked word\(studyWords.count == 1 ? "" : "s").")
                             .font(.subheadline).foregroundStyle(CozyTheme.mutedCocoa)
                         Spacer()
+                        Button("Add a Word") {
+                            showingAddFlashcard = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(CozyTheme.forestMoss)
                         Button("Start Over") {
-                            withAnimation {
+                            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                                studyWords.shuffle()
                                 currentIndex = 0
                                 isShowingTranslation = false
+                                isShowingPicturePreview = picturePreviewMode
+                                isShowingCardText = !picturePreviewMode
+                                offset = 0
+                                dragOffset = 0
+                                isAnimatingCardTransition = false
                                 isDone = false
                             }
                         }
@@ -1456,16 +1789,11 @@ struct BookmarkedFlashcardsView: View {
                                 .background(CozyTheme.linenCream, in: Capsule())
                                 
                             Spacer()
-                            SpeakButton(text: studyWords[currentIndex].text)
                             Button {
-                                withAnimation(.spring(response: 0.62, dampingFraction: 0.86)) {
-                                    showFlashcardPictures = true
-                                    isShowingPicturePreview.toggle()
-                                    isShowingTranslation = false
-                                }
+                                setPicturePreview(!isShowingPicturePreview)
                             } label: {
                                 Image(systemName: isShowingPicturePreview ? "eye.slash" : "eye")
-                                    .font(.system(size: 18, weight: .semibold))
+                                    .font(.system(size: 18, weight: .semibold, design: .default))
                                     .foregroundStyle(CozyTheme.forestMoss)
                                     .frame(width: 42, height: 42)
                                     .background(CozyTheme.linenCream, in: Circle())
@@ -1481,146 +1809,166 @@ struct BookmarkedFlashcardsView: View {
                         }
                         .padding(.horizontal, 18)
 
-                        ProgressView(value: Double(currentIndex), total: Double(studyWords.count))
+                        ProgressView(
+                            value: Double(currentIndex + 1),
+                            total: Double(max(studyWords.count, 1))
+                        )
                             .tint(CozyTheme.honeyAmber)
                             .padding(.horizontal, 18)
 
                         Spacer(minLength: 4)
 
-                        Group {
-                            if isShowingPicturePreview {
-                                Button {
-                                    withAnimation(.spring(response: 0.62, dampingFraction: 0.86)) {
-                                        isShowingTranslation = true
+                        Button {
+                            guard !suppressNextCardTap else { return }
+                            let isChangingPicturePreview = isShowingPicturePreview || (picturePreviewMode && isShowingTranslation)
+                            withAnimation(isChangingPicturePreview ? .easeInOut(duration: 0.3) : .spring(response: 0.44, dampingFraction: 0.9)) {
+                                if isShowingPicturePreview {
+                                    isShowingPicturePreview = false
+                                    isShowingCardText = false
+                                    isShowingTranslation = true
+                                    revealCardTextAfterPreview()
+                                    SwedishSpeechService.shared.speak(studyWords[currentIndex].text)
+                                } else if picturePreviewMode && isShowingTranslation {
+                                    isShowingCardText = false
+                                    isShowingPicturePreview = true
+                                    isShowingTranslation = false
+                                } else {
+                                    let isRevealingAnswer = !isShowingTranslation
+                                    isShowingTranslation.toggle()
+                                    if isRevealingAnswer {
+                                        SwedishSpeechService.shared.speak(studyWords[currentIndex].text)
                                     }
-                                } label: {
-                                    FlashcardArtworkView(
-                                        word: studyWords[currentIndex],
-                                        height: 360,
-                                        showsSourceLink: false
-                                    )
-                                    .matchedGeometryEffect(
-                                        id: studyWords[currentIndex].id,
-                                        in: artworkTransition
-                                    )
-                                    .overlay(alignment: .bottom) {
-                                        Group {
-                                            if isShowingTranslation {
-                                                Text(studyWords[currentIndex].translation)
-                                                    .font(.title2.bold())
-                                                    .foregroundStyle(CozyTheme.espressoBrown)
-                                                    .frame(maxWidth: .infinity)
-                                                    .padding(.vertical, 20)
-                                                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-                                                    .padding(14)
-                                                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                                            } else {
-                                                Text("Tap to reveal answer")
-                                                    .font(.caption.weight(.semibold))
-                                                    .foregroundStyle(.white)
-                                                    .padding(.horizontal, 13)
-                                                    .padding(.vertical, 8)
-                                                    .background(.black.opacity(0.42), in: Capsule())
-                                                    .padding(14)
-                                            }
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 360)
-                                    .clipShape(RoundedRectangle(cornerRadius: 28))
-                                    .contentShape(RoundedRectangle(cornerRadius: 28))
                                 }
-                                .buttonStyle(.plain)
-                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                                .accessibilityLabel("Picture preview. Tap to reveal answer")
-                            } else {
-                                Button {
-                                    withAnimation(.spring(response: 0.4, dampingFraction: 0.78)) {
-                                        isShowingTranslation.toggle()
-                                    }
-                                } label: {
-                                    VStack(spacing: 0) {
-                                        if showFlashcardPictures {
-                                            FlashcardArtworkView(
-                                                word: studyWords[currentIndex],
-                                                height: 136
-                                            )
-                                            .matchedGeometryEffect(
-                                                id: studyWords[currentIndex].id,
-                                                in: artworkTransition
-                                            )
-                                            .transition(.opacity.combined(with: .move(edge: .top)))
-                                        }
-
-                                        VStack(spacing: 10) {
-                                            Text(isShowingTranslation ? "Answer" : "Tap to reveal translation")
-                                                .font(.caption.bold())
-                                                .foregroundStyle(CozyTheme.warmTerracotta)
-                                                .textCase(.uppercase)
-                                                .tracking(1.4)
-                                            Text(studyWords[currentIndex].text)
-                                                .font(.system(size: 42, weight: .bold, design: .rounded))
-                                                .foregroundStyle(CozyTheme.espressoBrown)
-                                            if !studyWords[currentIndex].phoneticGuide.isEmpty {
-                                                Text(studyWords[currentIndex].phoneticGuide)
-                                                    .font(.subheadline.italic())
-                                                    .foregroundStyle(CozyTheme.mutedCocoa)
-                                            }
-                                            if isShowingTranslation {
-                                                Divider().padding(.horizontal, 20)
-                                                Text(studyWords[currentIndex].translation)
-                                                    .font(.title2.bold())
-                                                    .foregroundStyle(CozyTheme.forestMoss)
-                                                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                                            }
-                                        }
-                                        .padding(.vertical, 22)
-                                        .padding(.horizontal, 24)
-                                        .frame(maxWidth: .infinity)
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 360)
-                                    .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 28))
-                                    .clipShape(RoundedRectangle(cornerRadius: 28))
-                                    .contentShape(RoundedRectangle(cornerRadius: 28))
-                                }
-                                .buttonStyle(.plain)
-                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                                .accessibilityHint("Tap to reveal the translation")
                             }
+                        } label: {
+                            VStack(spacing: 0) {
+                                let imageHeight: CGFloat = isShowingPicturePreview
+                                    ? 360
+                                    : (isShowingTranslation ? 220 : 136)
+
+                                FlashcardArtworkView(
+                                    word: studyWords[currentIndex],
+                                    showsSourceLink: true
+                                )
+                                .frame(maxWidth: .infinity)
+                                .frame(height: imageHeight)
+                                .clipShape(
+                                    FlashcardImageClipShape(
+                                        isFullPreview: isShowingPicturePreview
+                                    )
+                                )
+
+                                if isShowingCardText && !isShowingPicturePreview {
+                                    VStack(spacing: 10) {
+                                        Text(isShowingTranslation ? "Answer" : "Tap to reveal translation")
+                                            .font(.caption.bold())
+                                            .foregroundStyle(CozyTheme.warmTerracotta)
+                                            .textCase(.uppercase)
+                                            .tracking(1.4)
+                                        Text(studyWords[currentIndex].text)
+                                            .font(.system(size: 42, weight: .bold, design: .default))
+                                            .foregroundStyle(CozyTheme.espressoBrown)
+                                        if !studyWords[currentIndex].phoneticGuide.isEmpty {
+                                            Text(studyWords[currentIndex].phoneticGuide)
+                                                .font(.subheadline.italic())
+                                                .foregroundStyle(CozyTheme.mutedCocoa)
+                                        }
+                                        if isShowingTranslation {
+                                            Divider().padding(.horizontal, 20)
+                                            Text(studyWords[currentIndex].translation)
+                                                .font(.title2.bold())
+                                                .foregroundStyle(CozyTheme.forestMoss)
+                                                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                                        }
+                                    }
+                                    .padding(.vertical, 22)
+                                    .padding(.horizontal, 24)
+                                    .frame(maxWidth: .infinity)
+                                    .transition(.identity)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(
+                                height: isShowingPicturePreview
+                                    ? 360
+                                    : (isShowingTranslation ? 400 : 300),
+                                alignment: .top
+                            )
+                            .contentShape(Rectangle())
                         }
-                        .frame(maxWidth: .infinity)
-                        .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 28))
-                        .clipShape(RoundedRectangle(cornerRadius: 28))
-                        .shadow(color: CozyTheme.espressoBrown.opacity(0.08), radius: 14, x: 0, y: 6)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(
+                            isShowingPicturePreview
+                                ? "Picture preview. Tap to reveal answer"
+                                : "Flashcard for \(studyWords[currentIndex].text)"
+                        )
+                        .accessibilityHint("Tap the card to reveal or hide the translation")
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .background {
+                            FlashcardCardShape(isFullPicturePreview: isShowingPicturePreview)
+                                .fill(isShowingPicturePreview ? Color.clear : CozyTheme.linenCream)
+                                .shadow(
+                                    color: CozyTheme.espressoBrown.opacity(0.08),
+                                    radius: 14,
+                                    x: 0,
+                                    y: 6
+                                )
+                        }
+                        .clipShape(FlashcardCardShape(isFullPicturePreview: isShowingPicturePreview))
+                        .contentShape(Rectangle())
                         .padding(.horizontal, 18)
                         .accessibilityHint("Swipe left for the next card or right for the previous card")
-                        .simultaneousGesture(
-                            DragGesture(minimumDistance: 28)
+                        .highPriorityGesture(
+                            DragGesture(minimumDistance: 5)
+                                .onChanged { value in
+                                    guard !isAnimatingCardTransition else { return }
+                                    let horizontal = value.translation.width
+                                    if abs(horizontal) > 10 {
+                                        suppressNextCardTap = true
+                                    }
+                                    let isPullingPastFirst = currentIndex == 0 && horizontal > 0
+                                    let isPullingPastLast = currentIndex == studyWords.count - 1 && horizontal < 0
+                                    let newOffset = (isPullingPastFirst || isPullingPastLast)
+                                        ? horizontal * 0.24
+                                        : horizontal
+                                    dragOffset = newOffset
+                                }
                                 .onEnded { value in
                                     let horizontal = value.translation.width
-                                    guard abs(horizontal) > 90, abs(horizontal) > abs(value.translation.height) * 1.2 else {
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                        suppressNextCardTap = false
+                                    }
+                                    guard abs(horizontal) > 52,
+                                          abs(horizontal) > abs(value.translation.height) * 1.05 else {
+                                        withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
+                                            dragOffset = 0
+                                        }
                                         return
                                     }
                                     if horizontal < 0 {
                                         if currentIndex < studyWords.count - 1 {
                                             swipeCard(direction: 1)
                                         } else {
-                                            withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
+                                            dragOffset = 0
+                                            withAnimation(.spring(response: 0.5, dampingFraction: 0.84)) {
                                                 isDone = true
                                             }
                                         }
-                                    } else if horizontal > 0, currentIndex > 0 {
+                                    } else if currentIndex > 0 {
                                         swipeCard(direction: -1)
+                                    } else {
+                                        withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
+                                            dragOffset = 0
+                                        }
                                     }
                                 }
                         )
-                        .offset(x: offset)
+                        .offset(x: offset + dragOffset)
+                        .zIndex(1)
                         .onChange(of: currentIndex) { _, _ in
                             isShowingTranslation = false
-                            if studyWords.indices.contains(currentIndex) {
-                                SwedishSpeechService.shared.speak(studyWords[currentIndex].text)
-                            }
+                            isShowingPicturePreview = picturePreviewMode
+                            isShowingCardText = !picturePreviewMode
                         }
 
                         Spacer()
@@ -1654,23 +2002,27 @@ struct BookmarkedFlashcardsView: View {
                     }
                 }
             }
-            .navigationTitle("Flashcards")
+            .navigationTitle(folderName ?? "Flashcards")
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
-                        Toggle(isOn: $showFlashcardPictures) {
-                            Label("Enable picture previews", systemImage: "photo")
-                        }
                         if !studyWords.isEmpty {
-                            Divider()
                             Button(role: .destructive, action: removeCurrentCard) {
                                 Label("Remove This Card", systemImage: "bookmark.slash")
                             }
-                            Button(role: .destructive) {
-                                showingClearConfirmation = true
-                            } label: {
-                                Label("Clear All Flashcards", systemImage: "trash")
+                            if let folderName {
+                                Button(role: .destructive) {
+                                    showingDeleteFolderConfirmation = true
+                                } label: {
+                                    Label("Delete Folder", systemImage: "folder.badge.minus")
+                                }
+                            } else {
+                                Button(role: .destructive) {
+                                    showingClearConfirmation = true
+                                } label: {
+                                    Label("Clear All Flashcards", systemImage: "trash")
+                                }
                             }
                         }
                     } label: {
@@ -1681,6 +2033,15 @@ struct BookmarkedFlashcardsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 16) {
+                        Button {
+                            showingFolderPicker = true
+                        } label: {
+                            Image(systemName: "folder.badge.plus")
+                                .font(.title3)
+                                .foregroundStyle(CozyTheme.forestMoss)
+                        }
+                        .disabled(studyWords.isEmpty)
+                        .accessibilityLabel("Add all flashcards to a folder")
                         Button {
                             showingAddFlashcard = true
                         } label: {
@@ -1696,12 +2057,43 @@ struct BookmarkedFlashcardsView: View {
             .sheet(isPresented: $showingAddFlashcard) {
                 CustomFlashcardForm { newWord in
                     studyWords.append(newWord)
+                    if let folderName {
+                        savedFlashcardSets[folderName, default: []].append(newWord.id.uuidString)
+                        if let data = try? JSONEncoder().encode(savedFlashcardSets) {
+                            UserDefaults.standard.set(data, forKey: "flashcards.savedSets")
+                        }
+                    }
                     currentIndex = studyWords.count - 1
                     isShowingTranslation = false
+                    isShowingPicturePreview = picturePreviewMode
+                    isShowingCardText = !picturePreviewMode
                     isDone = false
                 }
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+            }
+            .confirmationDialog(
+                "Add all flashcards to a folder",
+                isPresented: $showingFolderPicker,
+                titleVisibility: .visible
+            ) {
+                ForEach(savedFlashcardSets.keys.sorted(), id: \.self) { name in
+                    Button(name) { addAllFlashcards(to: name) }
+                }
+                Button("Create New Folder") {
+                    newFolderName = ""
+                    showingNewFolderPrompt = true
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+            .alert("New Flashcard Folder", isPresented: $showingNewFolderPrompt) {
+                TextField("Folder name", text: $newFolderName)
+                Button("Create and Add") {
+                    let name = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !name.isEmpty else { return }
+                    addAllFlashcards(to: name)
+                }
+                Button("Cancel", role: .cancel) {}
             }
             .confirmationDialog(
                 "Clear all flashcards?",
@@ -1713,13 +2105,126 @@ struct BookmarkedFlashcardsView: View {
             } message: {
                 Text("This removes your saved cards. Your dictionary and lesson words will stay.")
             }
+            .confirmationDialog(
+                "Delete this flashcard folder?",
+                isPresented: $showingDeleteFolderConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Delete Folder", role: .destructive, action: deleteCurrentFolder)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The folder will be removed. Its flashcards will remain in your saved words.")
+            }
             .scrollContentBackground(.hidden)
-            .onChange(of: showFlashcardPictures) { _, enabled in
-                if !enabled { isShowingPicturePreview = false }
+        }
+        .task(id: studyWords.count) {
+            guard !studyWords.isEmpty else {
+                isLoadingFlashcards = false
+                return
+            }
+            isLoadingFlashcards = true
+            isShowingPicturePreview = picturePreviewMode
+            async let artworkPreload: Void = FlashcardArtworkStore.preload(for: studyWords)
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            await artworkPreload
+            isLoadingFlashcards = false
+        }
+        .onChange(of: words) { _, newWords in
+            guard studyWords.isEmpty, !newWords.isEmpty else { return }
+            studyWords = newWords
+            currentIndex = 0
+            isDone = false
+            isShowingTranslation = false
+        }
+        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: isDone)
+    }
+
+    private func setPicturePreview(_ isEnabled: Bool) {
+        if isEnabled {
+            isShowingCardText = false
+        }
+        withAnimation(.easeInOut(duration: 0.3)) {
+            picturePreviewMode = isEnabled
+            isShowingPicturePreview = isEnabled
+            isShowingTranslation = false
+        }
+        if !isEnabled {
+            revealCardTextAfterPreview()
+        }
+    }
+
+    private func revealCardTextAfterPreview() {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !isShowingPicturePreview else { return }
+            withAnimation(.easeIn(duration: 0.14)) {
+                isShowingCardText = true
             }
         }
-        .onAppear {
-            if !studyWords.isEmpty { SwedishSpeechService.shared.speak(studyWords[0].text) }
+    }
+
+    private static func loadSavedSets() -> [String: [String]] {
+        guard let data = UserDefaults.standard.data(forKey: "flashcards.savedSets"),
+              let sets = try? JSONDecoder().decode([String: [String]].self, from: data) else {
+            return [:]
+        }
+        return sets
+    }
+
+    private func addAllFlashcards(to name: String) {
+        guard !studyWords.isEmpty else { return }
+        var ids = savedFlashcardSets[name, default: []]
+        var savedIDs = Set(ids)
+        for word in studyWords {
+            word.isBookmarked = true
+            if savedIDs.insert(word.id.uuidString).inserted {
+                ids.append(word.id.uuidString)
+            }
+        }
+        savedFlashcardSets[name] = ids
+        if let data = try? JSONEncoder().encode(savedFlashcardSets) {
+            UserDefaults.standard.set(data, forKey: "flashcards.savedSets")
+        }
+        try? modelContext.save()
+    }
+
+    private func deleteCurrentFolder() {
+        guard let folderName else { return }
+        let removedIDs = Set(savedFlashcardSets[folderName, default: []])
+        savedFlashcardSets.removeValue(forKey: folderName)
+        let idsStillInFolders = Set(savedFlashcardSets.values.flatMap { $0 })
+
+        for word in words where removedIDs.contains(word.id.uuidString)
+            && !idsStillInFolders.contains(word.id.uuidString) {
+            FlashcardArtworkStore.deleteArtwork(for: word)
+            if word.lessonID == "custom" || word.lessonID == "dictionary" {
+                modelContext.delete(word)
+            } else {
+                word.isBookmarked = false
+            }
+        }
+
+        if let data = try? JSONEncoder().encode(savedFlashcardSets) {
+            UserDefaults.standard.set(data, forKey: "flashcards.savedSets")
+        }
+        try? modelContext.save()
+        dismiss()
+    }
+
+    private func openSavedSet(named name: String) {
+        guard let ids = savedFlashcardSets[name] else { return }
+        let idSet = Set(ids)
+        let savedWords = words.filter { idSet.contains($0.id.uuidString) }
+        guard !savedWords.isEmpty else { return }
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+            studyWords = savedWords
+            currentIndex = 0
+            isShowingTranslation = false
+            isShowingPicturePreview = picturePreviewMode
+            isShowingCardText = !picturePreviewMode
+            offset = 0
+            dragOffset = 0
+            isDone = false
         }
     }
 
@@ -1753,15 +2258,82 @@ struct BookmarkedFlashcardsView: View {
         let nextIndex = currentIndex + (direction > 0 ? 1 : -1)
         guard studyWords.indices.contains(nextIndex) else { return }
         isAnimatingCardTransition = true
-        withAnimation(.easeInOut(duration: 0.2)) { offset = direction * 300 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+        let exitDirection: CGFloat = direction > 0 ? -1 : 1
+        withAnimation(.easeInOut(duration: 0.25)) {
+            dragOffset = 0
+            offset = exitDirection * 400
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             currentIndex = nextIndex
             isShowingTranslation = false
-            isShowingPicturePreview = false
-            offset = -direction * 300
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            isShowingPicturePreview = picturePreviewMode
+            isShowingCardText = !picturePreviewMode
+            offset = -exitDirection * 400
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
                 offset = 0
                 isAnimatingCardTransition = false
+            }
+        }
+    }
+}
+
+private struct SavedFlashcardSetsView: View {
+    let sets: [String: [String]]
+    let onOpen: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                AppBackground()
+                if sets.isEmpty {
+                    ContentUnavailableView(
+                        "No saved sets yet",
+                        systemImage: "folder",
+                        description: Text("Add words from the dictionary to create a named set.")
+                    )
+                } else {
+                    List {
+                        ForEach(sets.keys.sorted(), id: \.self) { name in
+                            Button {
+                                onOpen(name)
+                            } label: {
+                                HStack(spacing: 14) {
+                                    Image(systemName: "rectangle.stack.fill")
+                                        .font(.title2)
+                                        .foregroundStyle(CozyTheme.forestMoss)
+                                        .frame(width: 42, height: 42)
+                                        .background(CozyTheme.forestMoss.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(name)
+                                            .font(.headline)
+                                            .foregroundStyle(CozyTheme.espressoBrown)
+                                        Text("\(sets[name, default: []].count) flashcards")
+                                            .font(.subheadline)
+                                            .foregroundStyle(CozyTheme.mutedCocoa)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(CozyTheme.mutedCocoa)
+                                }
+                                .padding(.vertical, 6)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .listRowBackground(CozyTheme.surface)
+                        }
+                    }
+                    .scrollContentBackground(.hidden)
+                }
+            }
+            .navigationTitle("Saved Sets")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                        .foregroundStyle(CozyTheme.forestMoss)
+                }
             }
         }
     }
@@ -1823,7 +2395,7 @@ struct CollectiblesView: View {
                                             .fill(room.accent.opacity(0.14))
                                             .frame(width: 62, height: 62)
                                         Image(systemName: room.symbol)
-                                            .font(.system(size: 25, weight: .medium))
+                                            .font(.system(size: 25, weight: .medium, design: .default))
                                             .symbolRenderingMode(.hierarchical)
                                             .foregroundStyle(room.accent)
                                     }
@@ -1928,6 +2500,12 @@ struct LessonView: View {
     @State private var feedback: (correct: Bool, answer: String)?
     @State private var isLoading = true
     @State private var loadingError: String?
+    @State private var showingGrammar = false
+    @State private var spellingInput = ""
+    @State private var speechTranscription = ""
+    @State private var isListeningSpeech = false
+    @State private var speechResult: String?
+    @State private var speechPermissionRequested = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query private var savedWords: [SwedishWord]
@@ -1985,13 +2563,39 @@ struct LessonView: View {
                 .zIndex(1)
             }
         }
-        .navigationTitle(lessonTitle)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HeaderView(title: lessonTitle) {
+                HStack(spacing: 10) {
+                    GrammarHeaderButton { showingGrammar = true }
+                    ProfileNavigationButton()
+                }
+            }
+        }
+        .sheet(isPresented: $showingGrammar) {
+            GrammarTipsView()
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .task(id: level) {
             await loadLesson()
         }
         .onChange(of: questionIndex) { _, _ in
             speakListeningPromptIfNeeded()
+            if currentQuestion?.type == .speaking && !speechPermissionRequested {
+                Task {
+                    _ = await SpeechRecognitionService.shared.requestPermission()
+                    _ = await SpeechRecognitionService.shared.requestMicrophonePermission()
+                    speechPermissionRequested = true
+                }
+            }
+        }
+        .onChange(of: isFinished) { _, finished in
+            if finished {
+                onComplete()
+            }
         }
     }
 
@@ -2033,7 +2637,7 @@ struct LessonView: View {
                         .font(.subheadline)
                         .foregroundStyle(CozyTheme.mutedCocoa)
                     Text(question.english)
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .font(.system(size: 34, weight: .bold, design: .default))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(CozyTheme.espressoBrown)
                 case .listening:
@@ -2050,7 +2654,7 @@ struct LessonView: View {
                     .buttonStyle(.plain)
                 case .translation:
                     Text(question.english)
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .font(.system(size: 34, weight: .bold, design: .default))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(CozyTheme.espressoBrown)
                     Text("Choose the Swedish translation")
@@ -2061,10 +2665,44 @@ struct LessonView: View {
                         .font(.subheadline)
                         .foregroundStyle(CozyTheme.mutedCocoa)
                     Text("“\(question.english)”")
-                        .font(.system(size: 27, weight: .bold, design: .rounded))
+                        .font(.system(size: 27, weight: .bold, design: .default))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(CozyTheme.espressoBrown)
                     sentenceBuilder(question)
+                case .speaking:
+                    Text("Say the Swedish word out loud")
+                        .font(.subheadline)
+                        .foregroundStyle(CozyTheme.mutedCocoa)
+                    Text(question.english)
+                        .font(.system(size: 34, weight: .bold, design: .default))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(CozyTheme.espressoBrown)
+                    SpeakingQuestionView(
+                        targetWord: question.swedish,
+                        transcription: $speechTranscription,
+                        isListening: $isListeningSpeech,
+                        result: $speechResult,
+                        onAnswer: { correct in
+                            self.answer(correct ? question.swedish : "", for: question)
+                        }
+                    )
+                    .id(questionIndex)
+                case .spelling:
+                    Text("Spell the Swedish word")
+                        .font(.subheadline)
+                        .foregroundStyle(CozyTheme.mutedCocoa)
+                    Text(question.english)
+                        .font(.system(size: 34, weight: .bold, design: .default))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(CozyTheme.espressoBrown)
+                    SpellingQuestionView(
+                        targetWord: question.swedish,
+                        input: $spellingInput,
+                        onAnswer: { correct in
+                            self.answer(correct ? question.swedish : "", for: question)
+                        }
+                    )
+                    .id(questionIndex)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -2155,13 +2793,14 @@ struct LessonView: View {
     }
 
     private func completionView(for lesson: LessonUnit) -> some View {
-        VStack(spacing: 22) {
-            Spacer()
+        let wordsToWorkOn = savedWords.filter { $0.lessonID == lessonID && $0.difficultyScore > 0.5 }
+        return VStack(spacing: 16) {
+            Spacer(minLength: 0)
             Image(systemName: "sparkles")
-                .font(.system(size: 44, weight: .semibold))
+                .font(.system(size: 44, weight: .semibold, design: .default))
                 .foregroundStyle(CozyTheme.warmTerracotta)
             Text("Lesson complete")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .font(.system(size: 30, weight: .bold, design: .default))
                 .foregroundStyle(CozyTheme.espressoBrown)
             Text("\(correctCount) of \(lesson.questions.count) correct · \(successRate(for: lesson))% success")
                 .font(.headline)
@@ -2169,9 +2808,40 @@ struct LessonView: View {
             ProgressView(value: Double(correctCount), total: Double(lesson.questions.count))
                 .tint(CozyTheme.forestMoss)
                 .padding(.horizontal, 40)
-            Spacer()
+
+            if !wordsToWorkOn.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Words to work on")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(CozyTheme.warmTerracotta)
+                        .textCase(.uppercase)
+                        .tracking(1.2)
+                    ForEach(wordsToWorkOn.prefix(5)) { word in
+                        HStack {
+                            Text(word.text)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(CozyTheme.espressoBrown)
+                            Spacer()
+                            Text(word.translation)
+                                .font(.subheadline)
+                                .foregroundStyle(CozyTheme.mutedCocoa)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(CozyTheme.surfaceOutline))
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+
+            Spacer(minLength: 0)
             Button {
-                level = min(level + 1, 5)
+                if level < 5 {
+                    level += 1
+                } else {
+                    Task { await loadLesson() }
+                }
             } label: {
                 Text(level < 5 ? "Continue to Level \(level + 1)" : "Practice Level 5 again")
                     .font(.headline)
@@ -2187,7 +2857,6 @@ struct LessonView: View {
                 .foregroundStyle(CozyTheme.mutedCocoa)
                 .padding(.bottom, 24)
         }
-        .onAppear(perform: onComplete)
     }
 
     private func successRate(for lesson: LessonUnit) -> Int {
@@ -2210,6 +2879,12 @@ struct LessonView: View {
                 title: lessonTitle,
                 level: LessonLevel(number: min(max(level, 1), 5))
             )
+            // Preload artwork images for lesson words using the scraper
+            if let lesson {
+                let wordIDs = lesson.questions.compactMap { $0.targetWordID }
+                let wordsToLoad = savedWords.filter { wordIDs.contains($0.id) }
+                await FlashcardArtworkStore.preload(for: wordsToLoad)
+            }
         } catch {
             loadingError = error.localizedDescription
         }
@@ -2223,11 +2898,19 @@ struct LessonView: View {
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "sv_SE"))
         let expected: String
         let isCorrect: Bool
-        if question.type == .sentenceBuilding {
+        switch question.type {
+        case .sentenceBuilding:
             expected = question.sentenceAnswer.joined(separator: " ")
             isCorrect = normalizedResponse == expected
                 .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "sv_SE"))
-        } else {
+        case .speaking:
+            expected = question.swedish
+            isCorrect = SpeechRecognitionService.shared.evaluateSpokenWord(response, against: question.swedish)
+        case .spelling:
+            expected = question.swedish
+            isCorrect = normalizedResponse == expected
+                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "sv_SE"))
+        default:
             expected = question.swedish
             isCorrect = normalizedResponse == expected
                 .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "sv_SE"))
@@ -2254,6 +2937,11 @@ struct LessonView: View {
             guard feedback != nil else { return }
             feedback = nil
             builtSentence = []
+            spellingInput = ""
+            speechTranscription = ""
+            speechResult = nil
+            isListeningSpeech = false
+            SpeechRecognitionService.shared.stopListening()
             questionIndex += 1
         }
     }
@@ -2268,6 +2956,223 @@ struct LessonView: View {
     }
 }
 
+
+
+// MARK: - SPEAKING QUESTION VIEW
+private struct SpeakingQuestionView: View {
+    let targetWord: String
+    @Binding var transcription: String
+    @Binding var isListening: Bool
+    @Binding var result: String?
+    var onAnswer: ((Bool) -> Void)? = nil
+    @ObservedObject private var speech = SpeechRecognitionService.shared
+    @State private var showResult = false
+    @State private var resultMessage = ""
+    @State private var hasEvaluated = false
+    @State private var hintMessage: String?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            if speech.isListening {
+                VStack(spacing: 10) {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 46, weight: .light))
+                        .foregroundStyle(CozyTheme.forestMoss)
+                        .symbolEffect(.variableColor.iterative, options: .repeating)
+                    Text("Lyssnar… säg ordet")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(CozyTheme.espressoBrown)
+                    Text(speech.transcribedText.isEmpty ? "…" : speech.transcribedText)
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(CozyTheme.mutedCocoa)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                        .frame(minHeight: 44)
+                        .background(CozyTheme.linenCream, in: Capsule())
+                    Button {
+                        speech.stopListening()
+                    } label: {
+                        Text("Klart")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(CozyTheme.forestMoss)
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 8)
+                            .background(CozyTheme.forestMoss.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(20)
+                .background(CozyTheme.forestMoss.opacity(0.10), in: RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(CozyTheme.forestMoss.opacity(0.30)))
+            } else if let result = result, showResult {
+                HStack(spacing: 12) {
+                    Image(systemName: result == "correct" ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(result == "correct" ? CozyTheme.forestMoss : CozyTheme.warmTerracotta)
+                    Text(resultMessage)
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(CozyTheme.espressoBrown)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
+                .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 24))
+                .shadow(color: CozyTheme.espressoBrown.opacity(0.08), radius: 14, x: 0, y: 6)
+            } else {
+                Button {
+                    transcription = ""
+                    result = nil
+                    showResult = false
+                    hasEvaluated = false
+                    hintMessage = nil
+                    Task {
+                        guard await speech.requestPermissions() else { return }
+                        speech.startListening()
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "mic.fill")
+                            .font(.headline)
+                        Text("Tryck för att säga ordet")
+                            .font(.headline.weight(.semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .background(CozyTheme.forestMoss, in: RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
+
+                if let message = hintMessage ?? speech.recognitionError {
+                    Text(message)
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(CozyTheme.warmTerracotta)
+                }
+
+                Button("Hoppa över frågan") {
+                    onAnswer?(false)
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(CozyTheme.mutedCocoa)
+                .buttonStyle(.plain)
+            }
+        }
+        .onChange(of: speech.transcribedText) { _, newValue in
+            transcription = newValue
+        }
+        .onChange(of: speech.isListening) { _, listening in
+            isListening = listening
+            guard !listening else { return }
+            if speech.transcribedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if speech.recognitionError == nil {
+                    hintMessage = "Jag hörde inget. Försök igen."
+                }
+            } else {
+                evaluateIfPossible()
+            }
+        }
+        .onDisappear {
+            hasEvaluated = true
+            speech.stopListening()
+        }
+    }
+
+    private func evaluateIfPossible() {
+        guard !hasEvaluated, result == nil else { return }
+        let spoken = speech.transcribedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !spoken.isEmpty else { return }
+        hasEvaluated = true
+        let correct = speech.evaluateSpokenWord(spoken, against: targetWord)
+        result = correct ? "correct" : "incorrect"
+        resultMessage = correct
+            ? "Rätt! Du sa \(targetWord)."
+            : "Ordet är \(targetWord)."
+        showResult = true
+        onAnswer?(correct)
+    }
+}
+
+// MARK: - SPELLING QUESTION VIEW
+private struct SpellingQuestionView: View {
+    let targetWord: String
+    @Binding var input: String
+    var onAnswer: ((Bool) -> Void)? = nil
+    @State private var showResult = false
+    @State private var resultMessage = ""
+
+    var body: some View {
+        VStack(spacing: 16) {
+            if showResult {
+                HStack(spacing: 12) {
+                    Image(systemName: resultMessage.hasPrefix("Rätt") ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(resultMessage.hasPrefix("Rätt") ? CozyTheme.forestMoss : CozyTheme.warmTerracotta)
+                    Text(resultMessage)
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(CozyTheme.espressoBrown)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
+                .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 24))
+                .shadow(color: CozyTheme.espressoBrown.opacity(0.08), radius: 14, x: 0, y: 6)
+            } else {
+                TextField("Skriv ordet på svenska", text: $input)
+                    .font(.system(size: 32, weight: .bold, design: .default))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(CozyTheme.espressoBrown)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 18)
+                    .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 20))
+                    .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(CozyTheme.surfaceOutline))
+                    .submitLabel(.done)
+                    .onSubmit {
+                        checkSpelling()
+                    }
+
+                Button {
+                    checkSpelling()
+                } label: {
+                    Text("Kontrollera")
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(CozyTheme.forestMoss, in: RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
+                .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                Button("Hoppa över frågan") {
+                    onAnswer?(false)
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(CozyTheme.mutedCocoa)
+                .buttonStyle(.plain)
+            }
+        }
+        .onChange(of: targetWord) { _, _ in
+            showResult = false
+            resultMessage = ""
+        }
+    }
+
+    private func checkSpelling() {
+        let normalizedInput = input
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "sv_SE"))
+        let normalizedTarget = targetWord
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "sv_SE"))
+        let correct = normalizedInput == normalizedTarget
+        resultMessage = correct
+            ? "Rätt! Du stavade \(targetWord)."
+            : "Fel. Ordet stavas \(targetWord)."
+        showResult = true
+        onAnswer?(correct)
+    }
+}
 // MARK: - FEEDBACK BANNER
 struct FeedbackBanner: View {
     let isCorrect: Bool
@@ -2305,14 +3210,14 @@ struct FinishView: View {
             ZStack {
                 Circle().fill(CozyTheme.honeyAmber.opacity(0.2)).frame(width: 88, height: 88)
                 Image(systemName: "sparkles")
-                    .font(.system(size: 38, weight: .semibold))
+                    .font(.system(size: 38, weight: .semibold, design: .default))
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(CozyTheme.warmTerracotta)
             }
 
             VStack(spacing: 6) {
                 Text("Lektion Klar! 🎉")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: 28, weight: .bold, design: .default))
                     .foregroundStyle(CozyTheme.espressoBrown)
                 Text("\(score) of \(total) correct")
                     .font(.title3)
@@ -2357,16 +3262,47 @@ struct FinishView: View {
 private struct CustomFlashcardForm: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
-    @State private var swedishWord = ""
-    @State private var englishMeaning = ""
+    @State private var resolvedSwedish = ""
+    @State private var resolvedEnglish = ""
+    @State private var translationDirection: TranslationDirection = .swedishToEnglish
+    @FocusState private var focusedField: Field?
+
+    private enum Field {
+        case swedish
+        case english
+    }
+
+    private enum TranslationDirection: String, CaseIterable, Identifiable {
+        case swedishToEnglish = "Swedish → English"
+        case englishToSwedish = "English → Swedish"
+
+        var id: String { rawValue }
+        var sourceLanguage: String { self == .swedishToEnglish ? "Swedish" : "English" }
+        var targetLanguage: String { self == .swedishToEnglish ? "English" : "Swedish" }
+    }
     @State private var pronunciation = ""
+    @State private var isResolving = false
+    @State private var imageOptions: [FlashcardArtworkStore.ArtworkOption] = []
+    @State private var selectedImageIndex = 0
+    @State private var isLoadingImageOptions = false
     @State private var saveError: String?
 
     let onAdd: (SwedishWord) -> Void
 
     private var canSave: Bool {
-        !swedishWord.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !englishMeaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !resolvedSwedish.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !resolvedEnglish.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !isResolving
+    }
+
+    private var sourceText: String {
+        let source = translationDirection == .swedishToEnglish ? resolvedSwedish : resolvedEnglish
+        return source.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var selectedImageOption: FlashcardArtworkStore.ArtworkOption? {
+        guard imageOptions.indices.contains(selectedImageIndex) else { return nil }
+        return imageOptions[selectedImageIndex]
     }
 
     var body: some View {
@@ -2375,25 +3311,92 @@ private struct CustomFlashcardForm: View {
                 AppBackground()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Add a Swedish word and its meaning. We’ll find a matching picture when you’re online.")
+                        Text("Enter the Swedish word, English meaning, and pronunciation yourself. Translation lookup is optional.")
                             .font(.subheadline)
                             .foregroundStyle(CozyTheme.mutedCocoa)
 
-                        TextField("Swedish word", text: $swedishWord)
+                        TextField("Swedish word", text: $resolvedSwedish)
+                            .focused($focusedField, equals: .swedish)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .customFlashcardFieldStyle()
                             .accessibilityLabel("Swedish word")
 
-                        TextField("English meaning", text: $englishMeaning)
+                        TextField("English meaning", text: $resolvedEnglish)
+                            .focused($focusedField, equals: .english)
                             .textInputAutocapitalization(.sentences)
                             .customFlashcardFieldStyle()
                             .accessibilityLabel("English meaning")
 
                         TextField("Pronunciation (optional)", text: $pronunciation)
                             .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
                             .customFlashcardFieldStyle()
-                            .accessibilityLabel("Pronunciation, optional")
+                            .accessibilityLabel("Pronunciation")
+
+                        Text("Translate \(translationDirection.sourceLanguage) → \(translationDirection.targetLanguage)")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(CozyTheme.mutedCocoa)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Button {
+                            Task { await resolveTranslation() }
+                        } label: {
+                            Label(isResolving ? "Translating…" : "Translate", systemImage: "arrow.left.arrow.right")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(sourceText.isEmpty || isResolving)
+
+                        Button {
+                            Task { await findImageOptions() }
+                        } label: {
+                            Label(isLoadingImageOptions ? "Finding images…" : "Preview images", systemImage: "photo")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(resolvedSwedish.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLoadingImageOptions)
+
+                        if let option = selectedImageOption {
+                            VStack(spacing: 10) {
+                                Image(uiImage: option.image)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(height: 180)
+                                    .frame(maxWidth: .infinity)
+                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                HStack {
+                                    Button {
+                                        selectedImageIndex = (selectedImageIndex - 1 + imageOptions.count) % imageOptions.count
+                                    } label: {
+                                        Label("Previous", systemImage: "chevron.left")
+                                    }
+                                    .disabled(imageOptions.count < 2)
+
+                                    Spacer()
+                                    Text("\(selectedImageIndex + 1) of \(imageOptions.count)")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(CozyTheme.mutedCocoa)
+                                    Spacer()
+
+                                    Button {
+                                        selectedImageIndex = (selectedImageIndex + 1) % imageOptions.count
+                                    } label: {
+                                        Label("Next", systemImage: "chevron.right")
+                                            .labelStyle(.titleAndIcon)
+                                    }
+                                    .disabled(imageOptions.count < 2)
+                                }
+                                .font(.caption.weight(.semibold))
+                                .tint(CozyTheme.forestMoss)
+                            }
+                            .padding(12)
+                            .background(CozyTheme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        } else if !imageOptions.isEmpty {
+                            Text("No image results found. You can still add this flashcard.")
+                                .font(.footnote)
+                                .foregroundStyle(CozyTheme.mutedCocoa)
+                        }
 
                         if let saveError {
                             Text(saveError)
@@ -2419,6 +3422,16 @@ private struct CustomFlashcardForm: View {
             }
             .navigationTitle("New flashcard")
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: focusedField) { _, field in
+                switch field {
+                case .swedish:
+                    translationDirection = .swedishToEnglish
+                case .english:
+                    translationDirection = .englishToSwedish
+                case nil:
+                    break
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Cancel") { dismiss() }
@@ -2428,21 +3441,133 @@ private struct CustomFlashcardForm: View {
         }
     }
 
+    private func findImageOptions() async {
+        let swedish = resolvedSwedish.trimmingCharacters(in: .whitespacesAndNewlines)
+        let english = resolvedEnglish.trimmingCharacters(in: .whitespacesAndNewlines)
+        let searchTerm = english.isEmpty ? swedish : english
+        guard !searchTerm.isEmpty else { return }
+
+        isLoadingImageOptions = true
+        defer { isLoadingImageOptions = false }
+        imageOptions = await FlashcardArtworkStore.searchAlternatives(for: searchTerm)
+        selectedImageIndex = 0
+        if imageOptions.isEmpty {
+            saveError = "No image results found. You can still add the flashcard."
+        } else {
+            saveError = nil
+        }
+    }
+
+    private func resolveTranslation() async {
+        let query = sourceText
+        guard !query.isEmpty else { return }
+        isResolving = true
+        saveError = nil
+        defer { isResolving = false }
+
+        do {
+            let results = try await FolketsDictionaryStore.shared.search(query, limit: 60)
+            if let match = dictionaryMatch(in: results, query: query) {
+                applyTranslation(match.translation, swedish: match.swedish, pronunciation: match.pronunciation)
+                return
+            }
+        } catch {
+            // Continue to Apple Intelligence when the dictionary lookup is unavailable.
+        }
+
+        do {
+            try await generateFallbackTranslation(for: query)
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+
+    private func dictionaryMatch(
+        in results: [FolketsDictionaryEntry],
+        query: String
+    ) -> (swedish: String, translation: String, pronunciation: String)? {
+        func normalize(_ value: String, locale: String) -> String {
+            value.trimmingCharacters(in: .whitespacesAndNewlines)
+                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: locale))
+        }
+
+        if translationDirection == .swedishToEnglish {
+            let normalized = normalize(query, locale: "sv_SE")
+            guard let entry = results.first(where: { normalize($0.headword, locale: "sv_SE") == normalized }),
+                  let english = entry.translations.first else { return nil }
+            return (entry.headword, english, entry.pronunciation)
+        }
+
+        let normalized = normalize(query, locale: "en_US")
+        guard let entry = results.first(where: {
+            $0.translations.contains(where: { normalize($0, locale: "en_US") == normalized })
+        }) else { return nil }
+        return (entry.headword, query, entry.pronunciation)
+    }
+
+    private func applyTranslation(_ translated: String, swedish: String, pronunciation suggestedPronunciation: String? = nil) {
+        resolvedSwedish = swedish
+        resolvedEnglish = translated
+        let fromSource = suggestedPronunciation?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        pronunciation = fromSource.isEmpty ? Self.englishFriendlyPronunciation(for: swedish) : fromSource
+        saveError = nil
+    }
+
+    private func generateFallbackTranslation(for source: String) async throws {
+        let from = translationDirection == .swedishToEnglish ? "sv" : "en"
+        let to = translationDirection == .swedishToEnglish ? "en" : "sv"
+        do {
+            let translated = try await AppTranslationService.translate(source, from: from, to: to)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+            guard !translated.isEmpty else {
+                saveError = "No translation could be generated. Try another word."
+                return
+            }
+            if translationDirection == .swedishToEnglish {
+                applyTranslation(translated, swedish: source)
+            } else {
+                applyTranslation(source, swedish: translated)
+            }
+        } catch {
+            saveError = "Couldn’t translate that just now. Try again in a moment."
+        }
+    }
+
+    private static func englishFriendlyPronunciation(for word: String) -> String {
+        word.lowercased()
+            .replacingOccurrences(of: "sj", with: "sh")
+            .replacingOccurrences(of: "sk", with: "sk")
+            .replacingOccurrences(of: "å", with: "aw")
+            .replacingOccurrences(of: "ä", with: "eh")
+            .replacingOccurrences(of: "ö", with: "er")
+            .replacingOccurrences(of: "j", with: "y")
+            .replacingOccurrences(of: "y", with: "ew")
+    }
+
     private func saveFlashcard() {
+        guard canSave else {
+            saveError = "Enter both the Swedish word and English meaning before adding this flashcard."
+            return
+        }
         let newWord = SwedishWord(
-            text: swedishWord.trimmingCharacters(in: .whitespacesAndNewlines),
-            translation: englishMeaning.trimmingCharacters(in: .whitespacesAndNewlines),
+            text: resolvedSwedish.trimmingCharacters(in: .whitespacesAndNewlines),
+            translation: resolvedEnglish.trimmingCharacters(in: .whitespacesAndNewlines),
             phoneticGuide: pronunciation.trimmingCharacters(in: .whitespacesAndNewlines),
             audioFileName: "",
             lessonID: "custom",
             isBookmarked: true
         )
         modelContext.insert(newWord)
+        if let selectedImageOption {
+            FlashcardArtworkStore.save(selectedImageOption, for: newWord)
+        }
         do {
             try modelContext.save()
             onAdd(newWord)
             dismiss()
         } catch {
+            FlashcardArtworkStore.deleteArtwork(for: newWord)
             modelContext.delete(newWord)
             saveError = "Couldn’t save this flashcard. Please try again."
         }
@@ -2458,98 +3583,178 @@ private extension View {
     }
 }
 
+private struct FlashcardCardShape: Shape {
+    let isFullPicturePreview: Bool
+
+    func path(in rect: CGRect) -> Path {
+        if isFullPicturePreview {
+            return RoundedRectangle(cornerRadius: 28, style: .continuous).path(in: rect)
+        }
+
+        return RoundedRectangle(cornerRadius: 28, style: .continuous)
+            .path(in: rect)
+    }
+}
+
+private struct FlashcardImageClipShape: InsettableShape {
+    let isFullPreview: Bool
+    private var insetAmount: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let insetRect = rect.insetBy(dx: insetAmount, dy: insetAmount)
+        let cornerRadius = max(0, 28 - insetAmount)
+
+        return Path(
+            roundedRect: insetRect,
+            cornerRadius: cornerRadius,
+            style: .continuous
+        )
+    }
+
+    func inset(by amount: CGFloat) -> Self {
+        var copy = self
+        copy.insetAmount += amount
+        return copy
+    }
+}
+
+private struct FlashcardImageBorder: View {
+    let isFullPreview: Bool
+
+    var body: some View {
+        FlashcardImageClipShape(isFullPreview: isFullPreview)
+            .strokeBorder(CozyTheme.linenCream, lineWidth: 12)
+    }
+}
+
 private struct FlashcardArtworkView: View {
     let word: SwedishWord
-    var height: CGFloat = 180
     var showsSourceLink = true
     @State private var artwork: UIImage?
     @State private var sourceURL: URL?
+    @State private var imageURL: URL?
+    @State private var isLoadingArtwork = false
+    @State private var showingImageInfo = false
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            if let artwork {
-                Image(uiImage: artwork)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(maxWidth: .infinity)
-                    .frame(height: height)
-                    .clipped()
-            } else {
-                ZStack {
-                    LinearGradient(
-                        colors: [CozyTheme.honeyAmber.opacity(0.35), CozyTheme.softOlive.opacity(0.25)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    Text(FlashcardEmoji.forWord(word))
-                        .font(.system(size: 82))
-                        .accessibilityHidden(true)
+        GeometryReader { proxy in
+            ZStack(alignment: .bottomLeading) {
+                if let artwork {
+                    Image(uiImage: artwork)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                } else {
+                    ZStack {
+                        CozyTheme.surface
+                        Image(systemName: "photo")
+                            .font(.system(size: 42, weight: .light, design: .default))
+                            .foregroundStyle(CozyTheme.mutedCocoa.opacity(0.55))
+                            .accessibilityLabel("No image available")
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
                 }
-            }
 
-            if showsSourceLink, let sourceURL {
-                Link(destination: sourceURL) {
-                    Label("Image source & license", systemImage: "info.circle")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 6)
-                        .background(.ultraThinMaterial, in: Capsule())
+                if isLoadingArtwork {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(CozyTheme.forestMoss)
+                        .padding(9)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .padding(12)
+                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topTrailing)
+                        .accessibilityLabel("Loading flashcard image")
                 }
-                .padding(10)
-                .accessibilityLabel("Open Wikimedia Commons image source and license")
+
+                if showsSourceLink, sourceURL != nil || imageURL != nil {
+                    Button {
+                        showingImageInfo = true
+                    } label: {
+                        Label("Image information", systemImage: "info.circle")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(.ultraThinMaterial, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(10)
+                    .accessibilityLabel("Image source and sharing information")
+                    .sheet(isPresented: $showingImageInfo) {
+                        NavigationStack {
+                            List {
+                                Section("Image") {
+                                    if let imageURL {
+                                        Link("Open image", destination: imageURL)
+                                    }
+                                    if let sourceURL {
+                                        Link("View source and license", destination: sourceURL)
+                                    }
+                                }
+                                Section("Sharing guidelines") {
+                                    Text("Check the image’s license and attribution requirements on its source page before sharing or reusing it.")
+                                    if let guidelinesURL = URL(string: "https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia") {
+                                        Link("Wikimedia Commons sharing guidelines", destination: guidelinesURL)
+                                    }
+                                }
+                            }
+                            .navigationTitle("Image information")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    Button("Done") { showingImageInfo = false }
+                                }
+                            }
+                        }
+                        .presentationDetents([.medium, .large])
+                    }
+                }
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
         }
         .frame(maxWidth: .infinity)
-        .frame(height: height)
-        .clipped()
         .task(id: word.id) {
-            guard word.lessonID == "custom" || word.lessonID == "dictionary" else { return }
+            guard word.lessonID == "custom" || word.lessonID == "dictionary" else {
+                isLoadingArtwork = false
+                return
+            }
+
+            isLoadingArtwork = true
             let result = await FlashcardArtworkStore.loadOrFetch(for: word)
             artwork = result.image
             sourceURL = result.sourceURL
+            imageURL = result.imageURL
+            isLoadingArtwork = false
         }
     }
 }
 
-private enum FlashcardEmoji {
-    static func forWord(_ word: SwedishWord) -> String {
-        let context = "\(word.text) \(word.translation)"
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
-
-        let matches: [([String], String)] = [
-            (["apple", "fruit", "apples"], "🍎"), (["coffee", "kaffe", "cafe", "fika"], "☕️"),
-            (["bread", "brod", "toast"], "🍞"), (["food", "meal", "eat", "mat"], "🍽️"),
-            (["water", "vatten", "drink"], "💧"), (["dog", "hund", "puppy"], "🐕"),
-            (["cat", "katt", "kitten"], "🐈"), (["house", "home", "hus", "room"], "🏠"),
-            (["book", "bok", "read", "language"], "📚"), (["sun", "sol", "weather"], "☀️"),
-            (["rain", "regn", "storm"], "🌧️"), (["snow", "sno", "winter", "ice"], "❄️"),
-            (["car", "bil", "drive"], "🚗"), (["train", "tag", "travel", "journey"], "🚆"),
-            (["tree", "trad", "forest", "skog"], "🌳"), (["flower", "blomma", "plant"], "🌷"),
-            (["love", "alska", "heart"], "❤️"), (["family", "familj", "mother", "father"], "👨‍👩‍👧"),
-            (["school", "skola", "study", "learn"], "🏫"), (["music", "musik", "song"], "🎵"),
-            (["happy", "glad", "joy"], "😊"), (["sad", "ledsen", "cry"], "😢"),
-            (["work", "job", "arbete"], "💼"), (["money", "pengar", "buy", "shop"], "🛍️")
-        ]
-
-        return matches.first { item in
-            item.0.contains { keyword in context.contains(keyword) }
-        }?.1 ?? "💬"
-    }
-}
 
 @MainActor
 enum FlashcardArtworkStore {
     struct Result {
         let image: UIImage?
         let sourceURL: URL?
+        let imageURL: URL?
     }
+
+    struct ArtworkOption: Identifiable {
+        let id: String
+        let image: UIImage
+        let sourceURL: URL
+        let imageURL: URL?
+    }
+
+    private static let imageCache = NSCache<NSString, UIImage>()
 
     private struct SearchResponse: Decodable {
         struct Query: Decodable {
             struct Page: Decodable {
                 struct ImageInfo: Decodable {
                     let thumburl: URL?
+                    let url: URL?
                     let descriptionurl: URL?
                 }
 
@@ -2567,54 +3772,155 @@ enum FlashcardArtworkStore {
             .appendingPathComponent("FlashcardArtwork", isDirectory: true)
     }
 
+    static func preload(for words: [SwedishWord]) async {
+        for startIndex in stride(from: 0, to: words.count, by: 2) {
+            let batch = words.dropFirst(startIndex).prefix(2)
+            let tasks = batch.map { word in
+                Task { await loadOrFetch(for: word) }
+            }
+            for task in tasks {
+                _ = await task.value
+            }
+        }
+    }
+
     static func deleteArtwork(for word: SwedishWord) {
+        imageCache.removeObject(forKey: word.id.uuidString as NSString)
         let imageFile = artworkDirectory.appendingPathComponent("\(word.id.uuidString).image")
         let sourceFile = artworkDirectory.appendingPathComponent("\(word.id.uuidString).source")
+        let imageURLFile = artworkDirectory.appendingPathComponent("\(word.id.uuidString).imageURL")
         try? FileManager.default.removeItem(at: imageFile)
         try? FileManager.default.removeItem(at: sourceFile)
+        try? FileManager.default.removeItem(at: imageURLFile)
+    }
+
+    static func save(_ option: ArtworkOption, for word: SwedishWord) {
+        do {
+            try FileManager.default.createDirectory(at: artworkDirectory, withIntermediateDirectories: true)
+            guard let data = option.image.jpegData(compressionQuality: 0.88) else { return }
+            try data.write(to: artworkDirectory.appendingPathComponent("\(word.id.uuidString).image"), options: .atomic)
+            try option.sourceURL.absoluteString.write(
+                to: artworkDirectory.appendingPathComponent("\(word.id.uuidString).source"),
+                atomically: true,
+                encoding: .utf8
+            )
+            if let imageURL = option.imageURL {
+                try imageURL.absoluteString.write(
+                    to: artworkDirectory.appendingPathComponent("\(word.id.uuidString).imageURL"),
+                    atomically: true,
+                    encoding: .utf8
+                )
+            }
+            imageCache.setObject(option.image, forKey: word.id.uuidString as NSString)
+        } catch {
+            // Artwork is optional; the flashcard itself can still be saved.
+        }
+    }
+
+    static func searchAlternatives(for searchTerm: String) async -> [ArtworkOption] {
+        guard var components = URLComponents(string: "https://api.openverse.engineering/v1/images/") else { return [] }
+        components.queryItems = [
+            URLQueryItem(name: "q", value: searchTerm),
+            URLQueryItem(name: "page_size", value: "8"),
+            URLQueryItem(name: "license", value: "cc0,pdm,by,by-sa"),
+            URLQueryItem(name: "mature", value: "false")
+        ]
+        guard let apiURL = components.url else { return [] }
+
+        do {
+            var request = URLRequest(url: apiURL)
+            request.setValue("SwedishLanguageApp/1.0 (flashcard images)", forHTTPHeaderField: "User-Agent")
+            let (responseData, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+
+            guard let json = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any],
+                  let results = json["results"] as? [[String: Any]] else { return [] }
+
+            var options: [ArtworkOption] = []
+            for result in results {
+                guard let thumbnailURLString = result["thumbnail"] as? String,
+                      let thumbnailURL = URL(string: thumbnailURLString),
+                      let sourceURLString = result["foreign_landing_url"] as? String,
+                      let sourceURL = URL(string: sourceURLString) else { continue }
+                let (imageData, imageResponse) = try await URLSession.shared.data(from: thumbnailURL)
+                guard (imageResponse as? HTTPURLResponse)?.statusCode == 200,
+                      imageData.count <= 5_000_000,
+                      let image = UIImage(data: imageData) else { continue }
+                options.append(ArtworkOption(
+                    id: sourceURL.absoluteString,
+                    image: image,
+                    sourceURL: sourceURL,
+                    imageURL: (result["url"] as? String).flatMap(URL.init(string:))
+                ))
+                if options.count == 6 { break }
+            }
+            return options
+        } catch {
+            return []
+        }
     }
 
     static func loadOrFetch(for word: SwedishWord) async -> Result {
+        let cacheKey = word.id.uuidString as NSString
+        if let image = imageCache.object(forKey: cacheKey) {
+            let sourceFile = artworkDirectory.appendingPathComponent("\(word.id.uuidString).source")
+            let imageURLFile = artworkDirectory.appendingPathComponent("\(word.id.uuidString).imageURL")
+            let source = try? String(contentsOf: sourceFile, encoding: .utf8)
+            let imageURL = try? String(contentsOf: imageURLFile, encoding: .utf8)
+            return Result(
+                image: image,
+                sourceURL: source.flatMap(URL.init(string:)),
+                imageURL: imageURL.flatMap(URL.init(string:))
+            )
+        }
+
         let imageFile = artworkDirectory.appendingPathComponent("\(word.id.uuidString).image")
         let sourceFile = artworkDirectory.appendingPathComponent("\(word.id.uuidString).source")
         if let data = try? Data(contentsOf: imageFile), let image = UIImage(data: data) {
+            imageCache.setObject(image, forKey: cacheKey)
+            let imageURLFile = artworkDirectory.appendingPathComponent("\(word.id.uuidString).imageURL")
             let source = try? String(contentsOf: sourceFile, encoding: .utf8)
-            return Result(image: image, sourceURL: source.flatMap(URL.init(string:)))
+            let imageURL = try? String(contentsOf: imageURLFile, encoding: .utf8)
+            return Result(
+                image: image,
+                sourceURL: source.flatMap(URL.init(string:)),
+                imageURL: imageURL.flatMap(URL.init(string:))
+            )
         }
 
-        let searchTerm = word.translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? word.text
-            : word.translation
-        guard var components = URLComponents(string: "https://commons.wikimedia.org/w/api.php") else {
-            return Result(image: nil, sourceURL: nil)
+        let englishTranslation = word.translation.trimmingCharacters(in: .whitespacesAndNewlines)
+        let swedishWord = word.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseTerm = englishTranslation.isEmpty ? swedishWord : englishTranslation
+
+        guard !baseTerm.isEmpty,
+              var components = URLComponents(string: "https://api.openverse.engineering/v1/images/") else {
+            return Result(image: nil, sourceURL: nil, imageURL: nil)
         }
         components.queryItems = [
-            URLQueryItem(name: "action", value: "query"),
-            URLQueryItem(name: "generator", value: "search"),
-            URLQueryItem(name: "gsrsearch", value: searchTerm),
-            URLQueryItem(name: "gsrnamespace", value: "6"),
-            URLQueryItem(name: "gsrlimit", value: "1"),
-            URLQueryItem(name: "prop", value: "imageinfo"),
-            URLQueryItem(name: "iiprop", value: "url"),
-            URLQueryItem(name: "iiurlwidth", value: "600"),
-            URLQueryItem(name: "format", value: "json")
+            URLQueryItem(name: "q", value: baseTerm),
+            URLQueryItem(name: "page_size", value: "1"),
+            URLQueryItem(name: "license", value: "cc0,pdm,by,by-sa"),
+            URLQueryItem(name: "mature", value: "false")
         ]
-        guard let apiURL = components.url else { return Result(image: nil, sourceURL: nil) }
+        guard let apiURL = components.url else { return Result(image: nil, sourceURL: nil, imageURL: nil) }
 
         do {
             var request = URLRequest(url: apiURL)
             request.setValue("SwedishLanguageApp/1.0 (flashcard images)", forHTTPHeaderField: "User-Agent")
             let (responseData, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                return Result(image: nil, sourceURL: nil)
+                return Result(image: nil, sourceURL: nil, imageURL: nil)
             }
-            let search = try JSONDecoder().decode(SearchResponse.self, from: responseData)
-            guard
-                let imageInfo = search.query?.pages?.values.first?.imageinfo?.first,
-                let thumbnailURL = imageInfo.thumburl,
-                let sourceURL = imageInfo.descriptionurl
-            else {
-                return Result(image: nil, sourceURL: nil)
+
+            // Parse Openverse response
+            guard let json = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any],
+                  let results = json["results"] as? [[String: Any]],
+                  let firstResult = results.first,
+                  let thumbnailURLString = firstResult["thumbnail"] as? String,
+                  let thumbnailURL = URL(string: thumbnailURLString),
+                  let sourceURLString = firstResult["foreign_landing_url"] as? String,
+                  let sourceURL = URL(string: sourceURLString) else {
+                return Result(image: nil, sourceURL: nil, imageURL: nil)
             }
 
             let (imageData, imageResponse) = try await URLSession.shared.data(from: thumbnailURL)
@@ -2624,15 +3930,22 @@ enum FlashcardArtworkStore {
                 !Task.isCancelled,
                 let image = UIImage(data: imageData)
             else {
-                return Result(image: nil, sourceURL: nil)
+                return Result(image: nil, sourceURL: nil, imageURL: nil)
             }
+
+            let imageURL = (firstResult["url"] as? String).flatMap(URL.init(string:))
 
             try FileManager.default.createDirectory(at: artworkDirectory, withIntermediateDirectories: true)
             try imageData.write(to: imageFile, options: .atomic)
             try sourceURL.absoluteString.write(to: sourceFile, atomically: true, encoding: .utf8)
-            return Result(image: image, sourceURL: sourceURL)
+            if let imageURL {
+                let imageURLFile = artworkDirectory.appendingPathComponent("\(word.id.uuidString).imageURL")
+                try imageURL.absoluteString.write(to: imageURLFile, atomically: true, encoding: .utf8)
+            }
+            imageCache.setObject(image, forKey: cacheKey)
+            return Result(image: image, sourceURL: sourceURL, imageURL: imageURL)
         } catch {
-            return Result(image: nil, sourceURL: nil)
+            return Result(image: nil, sourceURL: nil, imageURL: nil)
         }
     }
 }

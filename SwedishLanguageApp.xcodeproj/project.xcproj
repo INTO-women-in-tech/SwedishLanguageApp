@@ -55,6 +55,7 @@
         "DEVELOPMENT_TEAM": "K8753WDND5",
         "ENABLE_PREVIEWS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_KEY_NSLocationWhenInUseUsageDescription": "Show the current weather for your location on the Home screen.",
         "INFOPLIST_KEY_NSMicrophoneUsageDescription": "Use the microphone to speak questions to your Swedish tutor.",
         "INFOPLIST_KEY_NSSpeechRecognitionUsageDescription": "Speech recognition transcribes your Swedish tutor questions so you can send them as text.",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",

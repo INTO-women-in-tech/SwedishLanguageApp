@@ -1,0 +1,275 @@
+{
+  "version": 1,
+  "lessons": [
+    {
+      "id": "weather",
+      "title": "Weather",
+      "subtitle": "Väder och årstider",
+      "iconName": "cloud.sun.fill",
+      "accentColor": "softOlive",
+      "subcategoryIDs": ["weather_seasons"]
+    },
+    {
+      "id": "weather_seasons",
+      "title": "Seasons",
+      "subtitle": "Vinter, vår, sommar, höst",
+      "iconName": "leaf.fill",
+      "accentColor": "softOlive",
+      "subcategoryIDs": []
+    },
+    {
+      "id": "shopping",
+      "title": "Shopping",
+      "subtitle": "Handla och betala",
+      "iconName": "bag.fill",
+      "accentColor": "warmTerracotta",
+      "subcategoryIDs": ["shopping_clothes"]
+    },
+    {
+      "id": "shopping_clothes",
+      "title": "Clothes Shopping",
+      "subtitle": "Klädbutiker",
+      "iconName": "tshirt.fill",
+      "accentColor": "warmTerracotta",
+      "subcategoryIDs": []
+    },
+    {
+      "id": "restaurant",
+      "title": "Restaurant",
+      "subtitle": "Äta ute och beställa",
+      "iconName": "fork.knife",
+      "accentColor": "honeyAmber",
+      "subcategoryIDs": ["restaurant_food"]
+    },
+    {
+      "id": "restaurant_food",
+      "title": "Menu Items",
+      "subtitle": "Rätter och drycker",
+      "iconName": "fork.knife",
+      "accentColor": "honeyAmber",
+      "subcategoryIDs": []
+    },
+    {
+      "id": "clothing",
+      "title": "Clothing",
+      "subtitle": "Kläder och accessoarer",
+      "iconName": "tshirt.fill",
+      "accentColor": "forestMoss",
+      "subcategoryIDs": []
+    },
+    {
+      "id": "colors",
+      "title": "Colors",
+      "subtitle": "Färger",
+      "iconName": "circle.lefthalf.fill",
+      "accentColor": "warmTerracotta",
+      "subcategoryIDs": []
+    },
+    {
+      "id": "time",
+      "title": "Time",
+      "subtitle": "Tid och klockan",
+      "iconName": "clock.fill",
+      "accentColor": "forestMoss",
+      "subcategoryIDs": []
+    },
+    {
+      "id": "home",
+      "title": "Home",
+      "subtitle": "Hem och möbler",
+      "iconName": "house.fill",
+      "accentColor": "honeyAmber",
+      "subcategoryIDs": []
+    },
+    {
+      "id": "animals",
+      "title": "Animals",
+      "subtitle": "Djur och natur",
+      "iconName": "pawprint.fill",
+      "accentColor": "forestMoss",
+      "subcategoryIDs": []
+    },
+    {
+      "id": "body",
+      "title": "Body & Health",
+      "subtitle": "Kropp och hälsa",
+      "iconName": "heart.fill",
+      "accentColor": "warmTerracotta",
+      "subcategoryIDs": []
+    },
+    {
+      "id": "work",
+      "title": "Work",
+      "subtitle": "Arbete och kontor",
+      "iconName": "briefcase.fill",
+      "accentColor": "softOlive",
+      "subcategoryIDs": []
+    },
+    {
+      "id": "technology",
+      "title": "Technology",
+      "subtitle": "Teknologi och datorer",
+      "iconName": "laptopcomputer",
+      "accentColor": "honeyAmber",
+      "subcategoryIDs": []
+    }
+  ],
+  "starterWords": {
+    "weather": [
+      { "text": "Regn", "translation": "Rain", "phoneticGuide": "/rejn/", "difficultyScore": 0.3 },
+      { "text": "Snö", "translation": "Snow", "phoneticGuide": "/snoe/", "difficultyScore": 0.3 },
+      { "text": "Sol", "translation": "Sun", "phoneticGuide": "/sool/", "difficultyScore": 0.2 },
+      { "text": "Molnigt", "translation": "Cloudy", "phoneticGuide": "/moln-igt/", "difficultyScore": 0.4 },
+      { "text": "Vind", "translation": "Wind", "phoneticGuide": "/veend/", "difficultyScore": 0.3 },
+      { "text": "Kallt", "translation": "Cold", "phoneticGuide": "/kalt/", "difficultyScore": 0.2 },
+      { "text": "Varmt", "translation": "Warm", "phoneticGuide": "/varmt/", "difficultyScore": 0.2 },
+      { "text": "Åska", "translation": "Thunderstorm", "phoneticGuide": "/oh-ska/", "difficultyScore": 0.5 },
+      { "text": "Dimma", "translation": "Fog", "phoneticGuide": "/dim-ma/", "difficultyScore": 0.4 },
+      { "text": "Is", "translation": "Ice", "phoneticGuide": "/ees/", "difficultyScore": 0.3 }
+    ],
+    "weather_seasons": [
+      { "text": "Vinter", "translation": "Winter", "phoneticGuide": "/vin-ter/", "difficultyScore": 0.3 },
+      { "text": "Vår", "translation": "Spring", "phoneticGuide": "/vor/", "difficultyScore": 0.2 },
+      { "text": "Sommar", "translation": "Summer", "phoneticGuide": "/som-mar/", "difficultyScore": 0.2 },
+      { "text": "Höst", "translation": "Autumn", "phoneticGuide": "/hœst/", "difficultyScore": 0.3 },
+      { "text": "Årstid", "translation": "Season", "phoneticGuide": "/or-stid/", "difficultyScore": 0.4 },
+      { "text": "Kylan", "translation": "The cold", "phoneticGuide": "/kylan/", "difficultyScore": 0.4 },
+      { "text": "Värmen", "translation": "The warmth", "phoneticGuide": "/var-men/", "difficultyScore": 0.4 },
+      { "text": "Regnbåge", "translation": "Rainbow", "phoneticGuide": "/regn-boe-ge/", "difficultyScore": 0.5 }
+    ],
+    "shopping": [
+      { "text": "Butik", "translation": "Shop", "phoneticGuide": "/boo-tik/", "difficultyScore": 0.2 },
+      { "text": "Pengar", "translation": "Money", "phoneticGuide": "/pen-gar/", "difficultyScore": 0.2 },
+      { "text": "Pris", "translation": "Price", "phoneticGuide": "/preis/", "difficultyScore": 0.2 },
+      { "text": "Dyr", "translation": "Expensive", "phoneticGuide": "/deer/", "difficultyScore": 0.2 },
+      { "text": "Billig", "translation": "Cheap", "phoneticGuide": "/bil-li/", "difficultyScore": 0.2 },
+      { "text": "Kvitto", "translation": "Receipt", "phoneticGuide": "/kvit-to/", "difficultyScore": 0.4 },
+      { "text": "Kort", "translation": "Card", "phoneticGuide": "/koort/", "difficultyScore": 0.2 },
+      { "text": "Kontanter", "translation": "Cash", "phoneticGuide": "/kon-tan-ter/", "difficultyScore": 0.4 },
+      { "text": "Erbjudande", "translation": "Sale", "phoneticGuide": "/er-boo-yan-de/", "difficultyScore": 0.5 },
+      { "text": "Storlek", "translation": "Size", "phoneticGuide": "/stor-lek/", "difficultyScore": 0.3 }
+    ],
+    "shopping_clothes": [
+      { "text": "Provrum", "translation": "Fitting room", "phoneticGuide": "/prov-room/", "difficultyScore": 0.4 },
+      { "text": "Rea", "translation": "Clearance sale", "phoneticGuide": "/re-ah/", "difficultyScore": 0.2 },
+      { "text": "Storlek", "translation": "Size", "phoneticGuide": "/stor-lek/", "difficultyScore": 0.3 },
+      { "text": "Passar", "translation": "Fits", "phoneticGuide": "/pas-sar/", "difficultyScore": 0.3 },
+      { "text": "Kassa", "translation": "Checkout", "phoneticGuide": "/kas-sa/", "difficultyScore": 0.3 }
+    ],
+    "restaurant": [
+      { "text": "Bord", "translation": "Table", "phoneticGuide": "/boord/", "difficultyScore": 0.2 },
+      { "text": "Meny", "translation": "Menu", "phoneticGuide": "/men-y/", "difficultyScore": 0.2 },
+      { "text": "Vatten", "translation": "Water", "phoneticGuide": "/vat-en/", "difficultyScore": 0.2 },
+      { "text": "Kaffe", "translation": "Coffee", "phoneticGuide": "/kaf-eh/", "difficultyScore": 0.2 },
+      { "text": "Macka", "translation": "Sandwich", "phoneticGuide": "/mak-ah/", "difficultyScore": 0.3 },
+      { "text": "Räkning", "translation": "The bill", "phoneticGuide": "/rek-ning/", "difficultyScore": 0.4 },
+      { "text": "Servitör", "translation": "Waiter", "phoneticGuide": "/se-vi-ter/", "difficultyScore": 0.5 },
+      { "text": "Bokning", "translation": "Reservation", "phoneticGuide": "/book-ning/", "difficultyScore": 0.4 },
+      { "text": "Tallrik", "translation": "Plate", "phoneticGuide": "/tal-rik/", "difficultyScore": 0.3 },
+      { "text": "Bestick", "translation": "Cutlery", "phoneticGuide": "/be-stick/", "difficultyScore": 0.4 }
+    ],
+    "restaurant_food": [
+      { "text": "Förrätt", "translation": "Starter", "phoneticGuide": "/for-ret/", "difficultyScore": 0.4 },
+      { "text": "Huvudrätt", "translation": "Main course", "phoneticGuide": "/hoo-vor-ret/", "difficultyScore": 0.4 },
+      { "text": "Efterrätt", "translation": "Dessert", "phoneticGuide": "/ef-ter-ret/", "difficultyScore": 0.4 },
+      { "text": "Smaklig måltid", "translation": "Enjoy your meal", "phoneticGuide": "/smak-lig mol-tid/", "difficultyScore": 0.5 },
+      { "text": "Notan", "translation": "The check", "phoneticGuide": "/noo-tan/", "difficultyScore": 0.3 }
+    ],
+    "clothing": [
+      { "text": "Skjorta", "translation": "Shirt", "phoneticGuide": "/shyor-ta/", "difficultyScore": 0.3 },
+      { "text": "Byxor", "translation": "Trousers", "phoneticGuide": "/byx-or/", "difficultyScore": 0.3 },
+      { "text": "Klänning", "translation": "Dress", "phoneticGuide": "/kle-ning/", "difficultyScore": 0.4 },
+      { "text": "Jacka", "translation": "Jacket", "phoneticGuide": "/jak-ka/", "difficultyScore": 0.2 },
+      { "text": "Skor", "translation": "Shoes", "phoneticGuide": "/skor/", "difficultyScore": 0.2 },
+      { "text": "Strumpor", "translation": "Socks", "phoneticGuide": "/strum-por/", "difficultyScore": 0.3 },
+      { "text": "Hatt", "translation": "Hat", "phoneticGuide": "/hat/", "difficultyScore": 0.2 },
+      { "text": "Vantar", "translation": "Gloves", "phoneticGuide": "/van-tar/", "difficultyScore": 0.3 },
+      { "text": "Sjal", "translation": "Scarf", "phoneticGuide": "/sjal/", "difficultyScore": 0.3 },
+      { "text": "Bälte", "translation": "Belt", "phoneticGuide": "/bel-te/", "difficultyScore": 0.3 }
+    ],
+    "colors": [
+      { "text": "Röd", "translation": "Red", "phoneticGuide": "/roed/", "difficultyScore": 0.2 },
+      { "text": "Blå", "translation": "Blue", "phoneticGuide": "/blo/", "difficultyScore": 0.2 },
+      { "text": "Grön", "translation": "Green", "phoneticGuide": "/gron/", "difficultyScore": 0.2 },
+      { "text": "Gul", "translation": "Yellow", "phoneticGuide": "/gool/", "difficultyScore": 0.2 },
+      { "text": "Svart", "translation": "Black", "phoneticGuide": "/svart/", "difficultyScore": 0.2 },
+      { "text": "Vit", "translation": "White", "phoneticGuide": "/vit/", "difficultyScore": 0.2 },
+      { "text": "Orange", "translation": "Orange", "phoneticGuide": "/or-an-ge/", "difficultyScore": 0.3 },
+      { "text": "Rosa", "translation": "Pink", "phoneticGuide": "/ro-sa/", "difficultyScore": 0.2 },
+      { "text": "Lila", "translation": "Purple", "phoneticGuide": "/lee-la/", "difficultyScore": 0.2 },
+      { "text": "Brun", "translation": "Brown", "phoneticGuide": "/broon/", "difficultyScore": 0.2 }
+    ],
+    "time": [
+      { "text": "Timme", "translation": "Hour", "phoneticGuide": "/tim-me/", "difficultyScore": 0.2 },
+      { "text": "Minut", "translation": "Minute", "phoneticGuide": "/mi-nut/", "difficultyScore": 0.2 },
+      { "text": "Sekund", "translation": "Second", "phoneticGuide": "/se-kund/", "difficultyScore": 0.3 },
+      { "text": "Morgon", "translation": "Morning", "phoneticGuide": "/mor-gon/", "difficultyScore": 0.2 },
+      { "text": "Kväll", "translation": "Evening", "phoneticGuide": "/kve-ll/", "difficultyScore": 0.2 },
+      { "text": "Natt", "translation": "Night", "phoneticGuide": "/nat/", "difficultyScore": 0.2 },
+      { "text": "Idag", "translation": "Today", "phoneticGuide": "/i-dag/", "difficultyScore": 0.2 },
+      { "text": "Imorgon", "translation": "Tomorrow", "phoneticGuide": "/im-mor-gon/", "difficultyScore": 0.3 },
+      { "text": "Igår", "translation": "Yesterday", "phoneticGuide": "/i-goar/", "difficultyScore": 0.3 },
+      { "text": "Vecka", "translation": "Week", "phoneticGuide": "/vek-ka/", "difficultyScore": 0.2 }
+    ],
+    "home": [
+      { "text": "Hus", "translation": "House", "phoneticGuide": "/hoos/", "difficultyScore": 0.2 },
+      { "text": "Lägenhet", "translation": "Apartment", "phoneticGuide": "/leh-gen-het/", "difficultyScore": 0.4 },
+      { "text": "Rum", "translation": "Room", "phoneticGuide": "/room/", "difficultyScore": 0.2 },
+      { "text": "Kök", "translation": "Kitchen", "phoneticGuide": "/shuk/", "difficultyScore": 0.2 },
+      { "text": "Sovrum", "translation": "Bedroom", "phoneticGuide": "/soov-room/", "difficultyScore": 0.3 },
+      { "text": "Badrum", "translation": "Bathroom", "phoneticGuide": "/bad-room/", "difficultyScore": 0.3 },
+      { "text": "Stol", "translation": "Chair", "phoneticGuide": "/stol/", "difficultyScore": 0.2 },
+      { "text": "Bord", "translation": "Table", "phoneticGuide": "/boord/", "difficultyScore": 0.2 },
+      { "text": "Säng", "translation": "Bed", "phoneticGuide": "/seng/", "difficultyScore": 0.2 },
+      { "text": "Lampa", "translation": "Lamp", "phoneticGuide": "/lam-pa/", "difficultyScore": 0.3 }
+    ],
+    "animals": [
+      { "text": "Hund", "translation": "Dog", "phoneticGuide": "/hoond/", "difficultyScore": 0.2 },
+      { "text": "Katt", "translation": "Cat", "phoneticGuide": "/kat/", "difficultyScore": 0.2 },
+      { "text": "Fågel", "translation": "Bird", "phoneticGuide": "/foe-gel/", "difficultyScore": 0.3 },
+      { "text": "Häst", "translation": "Horse", "phoneticGuide": "/hœst/", "difficultyScore": 0.3 },
+      { "text": "Ko", "translation": "Cow", "phoneticGuide": "/koo/", "difficultyScore": 0.2 },
+      { "text": "Gris", "translation": "Pig", "phoneticGuide": "/gris/", "difficultyScore": 0.2 },
+      { "text": "Fisk", "translation": "Fish", "phoneticGuide": "/fisk/", "difficultyScore": 0.2 },
+      { "text": "Hundvalp", "translation": "Puppy", "phoneticGuide": "/hoond-valp/", "difficultyScore": 0.4 },
+      { "text": "Kattunge", "translation": "Kitten", "phoneticGuide": "/kat-oon-ge/", "difficultyScore": 0.4 },
+      { "text": "Björn", "translation": "Bear", "phoneticGuide": "/byorn/", "difficultyScore": 0.3 }
+    ],
+    "body": [
+      { "text": "Huvud", "translation": "Head", "phoneticGuide": "/hoo-vood/", "difficultyScore": 0.2 },
+      { "text": "Öga", "translation": "Eye", "phoneticGuide": "/o-e-ga/", "difficultyScore": 0.2 },
+      { "text": "Näsa", "translation": "Nose", "phoneticGuide": "/ne-sa/", "difficultyScore": 0.2 },
+      { "text": "Mun", "translation": "Mouth", "phoneticGuide": "/moon/", "difficultyScore": 0.2 },
+      { "text": "Öra", "translation": "Ear", "phoneticGuide": "/o-ra/", "difficultyScore": 0.2 },
+      { "text": "Hår", "translation": "Hair", "phoneticGuide": "/hor/", "difficultyScore": 0.2 },
+      { "text": "Hand", "translation": "Hand", "phoneticGuide": "/hand/", "difficultyScore": 0.2 },
+      { "text": "Fot", "translation": "Foot", "phoneticGuide": "/foot/", "difficultyScore": 0.2 },
+      { "text": "Ben", "translation": "Leg", "phoneticGuide": "/ben/", "difficultyScore": 0.2 },
+      { "text": "Ont", "translation": "Pain/Hurt", "phoneticGuide": "/ont/", "difficultyScore": 0.2 }
+    ],
+    "work": [
+      { "text": "Arbete", "translation": "Work", "phoneticGuide": "/ar-be-te/", "difficultyScore": 0.2 },
+      { "text": "Kontor", "translation": "Office", "phoneticGuide": "/kon-ter/", "difficultyScore": 0.3 },
+      { "text": "Möte", "translation": "Meeting", "phoneticGuide": "/moe-te/", "difficultyScore": 0.3 },
+      { "text": "Kollega", "translation": "Colleague", "phoneticGuide": "/kol-le-ga/", "difficultyScore": 0.4 },
+      { "text": "Chef", "translation": "Boss", "phoneticGuide": "/shejf/", "difficultyScore": 0.2 },
+      { "text": "Dator", "translation": "Computer", "phoneticGuide": "/da-toor/", "difficultyScore": 0.2 },
+      { "text": "Telefon", "translation": "Phone", "phoneticGuide": "/te-le-fon/", "difficultyScore": 0.2 },
+      { "text": "E-post", "translation": "Email", "phoneticGuide": "/e-post/", "difficultyScore": 0.2 },
+      { "text": "Mötesrum", "translation": "Conference room", "phoneticGuide": "/moe-te-room/", "difficultyScore": 0.4 },
+      { "text": "Ledig", "translation": "Off/Day off", "phoneticGuide": "/le-dig/", "difficultyScore": 0.3 }
+    ],
+    "technology": [
+      { "text": "Dator", "translation": "Computer", "phoneticGuide": "/da-toor/", "difficultyScore": 0.2 },
+      { "text": "Mobiltelefon", "translation": "Mobile phone", "phoneticGuide": "/mo-bil-te-le-fon/", "difficultyScore": 0.4 },
+      { "text": "Internet", "translation": "Internet", "phoneticGuide": "/in-ter-net/", "difficultyScore": 0.2 },
+      { "text": "App", "translation": "App", "phoneticGuide": "/ap/", "difficultyScore": 0.1 },
+      { "text": "Laddare", "translation": "Charger", "phoneticGuide": "/lad-da-re/", "difficultyScore": 0.3 },
+      { "text": "Skärm", "translation": "Screen", "phoneticGuide": "/skärm/", "difficultyScore": 0.3 },
+      { "text": "Tangentbord", "translation": "Keyboard", "phoneticGuide": "/tan-gen-bord/", "difficultyScore": 0.4 },
+      { "text": "Mus", "translation": "Mouse", "phoneticGuide": "/moos/", "difficultyScore": 0.2 },
+      { "text": "Wifi", "translation": "WiFi", "phoneticGuide": "/wi-fi/", "difficultyScore": 0.1 },
+      { "text": "Lösenord", "translation": "Password", "phoneticGuide": "/lö-sen-ord/", "difficultyScore": 0.4 }
+    ]
+  }
+}

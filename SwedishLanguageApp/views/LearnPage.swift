@@ -2,7 +2,6 @@ import SwiftUI
 import SwiftData
 
 struct DictionaryView: View {
-    @Binding var isSearchFocused: Bool
     let onAskAgneta: (String) -> Void
     @FocusState private var searchFocused: Bool
     @State private var searchText = ""
@@ -12,8 +11,10 @@ struct DictionaryView: View {
     @State private var dictionaryError: String?
     @State private var searchTask: Task<Void, Never>?
     @State private var letterTask: Task<Void, Never>?
+    @State private var selectedCategory: String?
 
     private let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZÅÄÖ").map(String.init)
+    private let categories = ["All", "Noun", "Verb", "Adjective", "Adverb", "Pronoun", "Preposition"]
 
     private var trimmedSearchText: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -27,6 +28,30 @@ struct DictionaryView: View {
                     DictionarySearchBar(text: $searchText, isFocused: $searchFocused)
                         .padding(.horizontal, 18)
                         .padding(.top, 18)
+
+                    // Category filter
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(categories, id: \.self) { category in
+                                Button {
+                                    selectedCategory = (category == "All") ? nil : category
+                                } label: {
+                                    Text(category)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(selectedCategory == (category == "All" ? nil : category) ? CozyTheme.linenCream : CozyTheme.espressoBrown)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 7)
+                                        .background(
+                                            selectedCategory == (category == "All" ? nil : category) ? CozyTheme.forestMoss : CozyTheme.linenCream.opacity(0.85),
+                                            in: Capsule()
+                                        )
+                                        .overlay(Capsule().strokeBorder(CozyTheme.surfaceOutline))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 18)
+                    }
 
                     if trimmedSearchText.isEmpty && dictionaryError == nil {
                     DictionaryAlphabetPicker(
@@ -50,7 +75,8 @@ struct DictionaryView: View {
                             ProgressView("Loading words…")
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
-                            dictionaryList(letterEntries, section: expandedLetter)
+                            let filtered = selectedCategory == nil ? letterEntries : letterEntries.filter { $0.partOfSpeech == selectedCategory }
+                            dictionaryList(filtered, section: expandedLetter)
                         }
                     } else {
                         ContentUnavailableView(
@@ -68,19 +94,14 @@ struct DictionaryView: View {
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        dictionaryList(entries, section: "Matches")
+                        let filtered = selectedCategory == nil ? entries : entries.filter { $0.partOfSpeech == selectedCategory }
+                        dictionaryList(filtered, section: "Matches")
                     }
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
                     HeaderView(title: "Dictionary") {
                         ProfileNavigationButton()
                     }
-                }
-                .onChange(of: searchFocused) { _, focused in
-                    isSearchFocused = focused
-                }
-                .onChange(of: isSearchFocused) { _, focused in
-                    if !focused { searchFocused = false }
                 }
                 .navigationTitle("")
                 .toolbar(.hidden, for: .navigationBar)
@@ -211,7 +232,7 @@ private struct FolketsDictionaryResultRow: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(entry.headword)
-                    .font(.system(.body, design: .rounded).weight(.semibold))
+                    .font(.system(.body, design: .default).weight(.semibold))
                     .foregroundStyle(CozyTheme.espressoBrown)
                     .lineLimit(2)
                 Spacer(minLength: 4)
@@ -242,6 +263,10 @@ private struct FolketsDictionaryEntryView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var flashcardWord: SwedishWord?
     @State private var linkedHeadword: String?
+    @State private var savedFlashcardSets = Self.loadSavedFlashcardSets()
+    @State private var showingFolderPicker = false
+    @State private var showingNewFolderPrompt = false
+    @State private var newFolderName = ""
     let entry: FolketsDictionaryEntry
     let onAskAgneta: (String) -> Void
 
@@ -255,7 +280,7 @@ private struct FolketsDictionaryEntryView: View {
                         .foregroundStyle(CozyTheme.warmTerracotta)
                     HStack(alignment: .center, spacing: 14) {
                         Text(entry.headword)
-                            .font(.system(size: 34, weight: .bold, design: .rounded))
+                            .font(.system(size: 34, weight: .bold, design: .default))
                             .foregroundStyle(CozyTheme.espressoBrown)
                             .lineLimit(2)
                             .minimumScaleFactor(0.78)
@@ -288,7 +313,7 @@ private struct FolketsDictionaryEntryView: View {
                             .font(.title3.weight(.semibold))
                             .foregroundStyle(CozyTheme.forestMoss)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Ask Agneta")
+                            Text("Fråga Agneta")
                                 .font(.headline)
                                 .foregroundStyle(CozyTheme.espressoBrown)
                             Text("Understand this word in Swedish grammar")
@@ -331,10 +356,77 @@ private struct FolketsDictionaryEntryView: View {
                     )
                 }
 
-                Button(action: toggleFlashcard) {
+                // Add to verb wheel (only for verbs)
+                if entry.partOfSpeech == "Verb" {
+                    Button {
+                        let store = VerbWheelStore.shared
+                        let inflections = entry.inflections
+
+                        // Determine forms from inflections or fall back to conjugation
+                        let infinitiv = entry.headword
+                        let english = entry.translations.first ?? ""
+
+                        // Inflections typically: [preteritum, supinum, ..., presens]
+                        // Last element is usually presens, first is preteritum, second is supinum
+                        let presens: String
+                        let preteritum: String
+                        let supinum: String
+
+                        if inflections.count >= 2 {
+                            preteritum = inflections[0]
+                            supinum = inflections[1]
+                            presens = inflections.last ?? infinitiv
+                        } else if inflections.count == 1 {
+                            // Only supinum available
+                            supinum = inflections[0]
+                            preteritum = infinitiv + "de"
+                            presens = infinitiv + "r"
+                        } else {
+                            // No inflections - use RegularVerbPattern to conjugate
+                            let pattern: RegularVerbPattern
+                            if infinitiv.hasSuffix("a") {
+                                pattern = .group1
+                            } else if infinitiv.hasSuffix("e") {
+                                pattern = .group2b
+                            } else {
+                                pattern = .group2a
+                            }
+                            let forms = pattern.conjugate(infinitiv: infinitiv)
+                            presens = forms.presens
+                            preteritum = forms.preteritum
+                            supinum = forms.supinum
+                        }
+
+                        // Determine regularity: irregular if preteritum doesn't follow standard patterns
+                        let isIrregular = !preteritum.hasSuffix("de") && !preteritum.hasSuffix("te") && !preteritum.hasSuffix("dde") && preteritum != infinitiv
+
+                        store.addCustomVerb(
+                            infinitiv: infinitiv,
+                            english: english,
+                            presens: presens,
+                            preteritum: preteritum,
+                            supinum: supinum,
+                            regularity: isIrregular ? .irregular : .regular
+                        )
+                        let generator = UINotificationFeedbackGenerator()
+                        generator.notificationOccurred(.success)
+                    } label: {
+                        Label("Add to verb wheel", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.headline)
+                            .foregroundStyle(CozyTheme.forestMoss)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 15)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(CozyTheme.forestMoss)
+                }
+
+                Button {
+                    showingFolderPicker = true
+                } label: {
                     Label(
-                        flashcardWord?.isBookmarked == true ? "Saved to flashcards" : "Add to flashcards",
-                        systemImage: flashcardWord?.isBookmarked == true ? "bookmark.fill" : "bookmark"
+                        flashcardWord?.isBookmarked == true ? "Add to a flashcard folder" : "Add to flashcards",
+                        systemImage: "bookmark"
                     )
                     .font(.headline)
                     .foregroundStyle(CozyTheme.espressoBrown)
@@ -353,6 +445,24 @@ private struct FolketsDictionaryEntryView: View {
             FolketsDictionaryLookupView(headword: headword, onAskAgneta: onAskAgneta)
         }
         .task { loadFlashcardWord() }
+        .confirmationDialog("Choose a flashcard folder", isPresented: $showingFolderPicker, titleVisibility: .visible) {
+            ForEach(savedFlashcardSets.keys.sorted(), id: \.self) { folderName in
+                Button(folderName) { addFlashcard(to: folderName) }
+            }
+            Button("Create New Folder") {
+                newFolderName = ""
+                showingNewFolderPrompt = true
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("New Flashcard Folder", isPresented: $showingNewFolderPrompt) {
+            TextField("Folder name", text: $newFolderName)
+            Button("Create and Add") {
+                let name = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty { addFlashcard(to: name) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     @ViewBuilder
@@ -373,9 +483,20 @@ private struct FolketsDictionaryEntryView: View {
         flashcardWord = try? modelContext.fetch(descriptor).first
     }
 
-    private func toggleFlashcard() {
-        if flashcardWord == nil {
-            let word = SwedishWord(
+    private static func loadSavedFlashcardSets() -> [String: [String]] {
+        guard let data = UserDefaults.standard.data(forKey: "flashcards.savedSets"),
+              let sets = try? JSONDecoder().decode([String: [String]].self, from: data) else {
+            return [:]
+        }
+        return sets
+    }
+
+    private func addFlashcard(to folderName: String) {
+        let word: SwedishWord
+        if let flashcardWord {
+            word = flashcardWord
+        } else {
+            word = SwedishWord(
                 text: entry.headword,
                 translation: entry.translations.first ?? entry.swedishDefinitions.first ?? "",
                 phoneticGuide: entry.pronunciation,
@@ -385,10 +506,12 @@ private struct FolketsDictionaryEntryView: View {
             modelContext.insert(word)
             flashcardWord = word
         }
-        let wasBookmarked = flashcardWord?.isBookmarked == true
-        flashcardWord?.toggleBookmark()
-        if wasBookmarked, let flashcardWord {
-            FlashcardArtworkStore.deleteArtwork(for: flashcardWord)
+        word.isBookmarked = true
+        var ids = savedFlashcardSets[folderName, default: []]
+        if !ids.contains(word.id.uuidString) { ids.append(word.id.uuidString) }
+        savedFlashcardSets[folderName] = ids
+        if let data = try? JSONEncoder().encode(savedFlashcardSets) {
+            UserDefaults.standard.set(data, forKey: "flashcards.savedSets")
         }
         try? modelContext.save()
     }
@@ -610,7 +733,7 @@ private struct DictionaryResultRow: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(word.text)
-                    .font(.system(.body, design: .rounded).weight(.semibold))
+                    .font(.system(.body, design: .default).weight(.semibold))
                     .foregroundStyle(CozyTheme.espressoBrown)
                 Text(word.translation)
                     .font(.subheadline)
@@ -702,7 +825,7 @@ private struct DictionaryWordHeader: View {
                 .foregroundStyle(CozyTheme.warmTerracotta)
             HStack(alignment: .center, spacing: 14) {
                 Text(word.text)
-                    .font(.system(size: 36, weight: .bold, design: .rounded))
+                    .font(.system(size: 36, weight: .bold, design: .default))
                     .foregroundStyle(CozyTheme.espressoBrown)
                     .lineLimit(2)
                     .minimumScaleFactor(0.78)
@@ -891,10 +1014,14 @@ private enum DictionaryGrammar {
 struct ProfileView: View {
     @Query private var words: [SwedishWord]
     @Query private var allStats: [UserStats]
+    @State private var showingSettings = false
 
     private var stats: UserStats? { allStats.first }
     private var bookmarkedCount: Int { words.filter(\.isBookmarked).count }
     private var completedLessonCount: Int { stats?.completedLessonIDs.count ?? 0 }
+    private var totalWords: Int { words.count }
+    private var customFlashcards: Int { words.filter { $0.lessonID == "custom" }.count }
+    private var dictionaryFlashcards: Int { words.filter { $0.lessonID == "dictionary" }.count }
 
     var body: some View {
         NavigationStack {
@@ -902,40 +1029,106 @@ struct ProfileView: View {
                 AppBackground()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        HStack(spacing: 12) {
-                            ProfileMetricCard(
-                                title: "Vocabulary",
-                                value: "\(bookmarkedCount)",
-                                detail: "saved words",
-                                icon: "bookmark.fill",
-                                color: CozyTheme.honeyAmber
-                            )
-                            ProfileMetricCard(
-                                title: "Daily streak",
-                                value: "\(stats?.currentStreak ?? 0)",
-                                detail: "days",
-                                icon: "flame.fill",
-                                color: CozyTheme.warmTerracotta
-                            )
+                        // Header
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("YOUR LEARNING")
+                                .font(.caption.bold())
+                                .tracking(1.2)
+                                .foregroundStyle(CozyTheme.warmTerracotta)
+                            Text("Profile")
+                                .font(.system(size: 30, weight: .bold, design: .default))
+                                .foregroundStyle(CozyTheme.espressoBrown)
                         }
+                        .padding(.horizontal, 18)
+                        .padding(.top, 8)
 
-                        ProfileMetricCard(
-                            title: "Lessons completed",
-                            value: "\(completedLessonCount)",
-                            detail: "of \(LessonCatalogue.all.count + LessonCatalogue.subcategories.count) lessons",
-                            icon: "checkmark.circle.fill",
-                            color: CozyTheme.forestMoss
-                        )
+                        // Stats grid
+                        VStack(spacing: 12) {
+                            HStack(spacing: 12) {
+                                ProfileMetricCard(
+                                    title: "Vocabulary",
+                                    value: "\(bookmarkedCount)",
+                                    detail: "saved words",
+                                    icon: "bookmark.fill",
+                                    color: CozyTheme.honeyAmber
+                                )
+                                ProfileMetricCard(
+                                    title: "Daily streak",
+                                    value: "\(stats?.currentStreak ?? 0)",
+                                    detail: "days",
+                                    icon: "flame.fill",
+                                    color: CozyTheme.warmTerracotta
+                                )
+                            }
 
-                        ProfileMetricCard(
-                            title: "Learning points",
-                            value: "\(stats?.totalXP ?? 0)",
-                            detail: "total XP",
-                            icon: "sparkles",
-                            color: CozyTheme.softOlive
-                        )
+                            HStack(spacing: 12) {
+                                ProfileMetricCard(
+                                    title: "Lessons",
+                                    value: "\(completedLessonCount)",
+                                    detail: "completed",
+                                    icon: "checkmark.circle.fill",
+                                    color: CozyTheme.forestMoss
+                                )
+                                ProfileMetricCard(
+                                    title: "XP",
+                                    value: "\(stats?.totalXP ?? 0)",
+                                    detail: "total points",
+                                    icon: "sparkles",
+                                    color: CozyTheme.softOlive
+                                )
+                            }
+
+                            HStack(spacing: 12) {
+                                ProfileMetricCard(
+                                    title: "Total words",
+                                    value: "\(totalWords)",
+                                    detail: "in library",
+                                    icon: "character.book.closed.fill",
+                                    color: CozyTheme.mutedClay
+                                )
+                                ProfileMetricCard(
+                                    title: "Flashcards",
+                                    value: "\(bookmarkedCount)",
+                                    detail: "active cards",
+                                    icon: "rectangle.stack.fill",
+                                    color: CozyTheme.warmTerracotta
+                                )
+                            }
+                        }
+                        .padding(.horizontal, 18)
+
+                        // Settings button
+                        Button {
+                            showingSettings = true
+                        } label: {
+                            HStack(spacing: 14) {
+                                ZStack {
+                                    Circle().fill(CozyTheme.forestMoss.opacity(0.18)).frame(width: 44, height: 44)
+                                    Image(systemName: "gearshape.fill")
+                                        .font(.system(size: 18, weight: .semibold, design: .default))
+                                        .symbolRenderingMode(.hierarchical)
+                                        .foregroundStyle(CozyTheme.forestMoss)
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Settings")
+                                        .font(.headline.weight(.semibold))
+                                        .foregroundStyle(CozyTheme.espressoBrown)
+                                    Text("Sound, pictures, and preferences")
+                                        .font(.subheadline)
+                                        .foregroundStyle(CozyTheme.mutedCocoa)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(CozyTheme.mutedCocoa.opacity(0.7))
+                            }
+                            .padding(.vertical, 14).padding(.horizontal, 16)
+                            .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 22))
+                            .shadow(color: CozyTheme.espressoBrown.opacity(0.05), radius: 10, x: 0, y: 4)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 18)
                     }
-                    .padding(.horizontal, 18)
                     .padding(.bottom, 120)
                 }
             }
@@ -945,15 +1138,151 @@ struct ProfileView: View {
                 ToolbarItem(placement: .principal) {
                     CozyNavigationTitle(title: "Profile")
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Image(systemName: "person.crop.circle.fill")
-                        .font(.system(size: 24, weight: .medium))
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(CozyTheme.forestMoss)
-                        .accessibilityHidden(true)
-                }
+            }
+            .sheet(isPresented: $showingSettings) {
+                SettingsView()
+                    .presentationDetents([.large])
             }
         }
+    }
+}
+
+private struct SettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("flashcards.imageOnlyMode") private var picturePreviewMode = false
+    @AppStorage("verbWheel.soundEnabled") private var soundEnabled = true
+    @AppStorage("flashcards.showPictures") private var showFlashcardPictures = true
+    @AppStorage("agneta.proficiencyLevel") private var proficiencyLevel = "A1"
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                AppBackground()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        // Flashcard settings
+                        VStack(alignment: .leading, spacing: 10) {
+                            SectionLabel(text: "Flashcards")
+                            VStack(spacing: 0) {
+                                SettingsRow(
+                                    title: "Picture preview mode",
+                                    subtitle: "Show only the picture on flashcards",
+                                    icon: "eye",
+                                    color: CozyTheme.honeyAmber
+                                ) {
+                                    Toggle("", isOn: $picturePreviewMode)
+                                        .labelsHidden()
+                                        .tint(CozyTheme.forestMoss)
+                                }
+                                Divider().padding(.leading, 56)
+                                SettingsRow(
+                                    title: "Show pictures",
+                                    subtitle: "Display images on flashcards",
+                                    icon: "photo",
+                                    color: CozyTheme.softOlive
+                                ) {
+                                    Toggle("", isOn: $showFlashcardPictures)
+                                        .labelsHidden()
+                                        .tint(CozyTheme.forestMoss)
+                                }
+                            }
+                            .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 22))
+                            .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(CozyTheme.surfaceOutline))
+                        }
+                        .padding(.horizontal, 18)
+
+                        // Agneta learning level
+                        VStack(alignment: .leading, spacing: 10) {
+                            SectionLabel(text: "Agneta")
+                            VStack(spacing: 0) {
+                                SettingsRow(
+                                    title: "Swedish level",
+                                    subtitle: "Agneta adapts vocabulary and grammar",
+                                    icon: "graduationcap.fill",
+                                    color: CozyTheme.softOlive
+                                ) {
+                                    Picker("Swedish level", selection: $proficiencyLevel) {
+                                        Text("Beginner · A1").tag("A1")
+                                        Text("Elementary · A2").tag("A2")
+                                        Text("Intermediate · B1").tag("B1")
+                                        Text("Upper intermediate · B2").tag("B2")
+                                        Text("Advanced · C1").tag("C1")
+                                    }
+                                    .pickerStyle(.menu)
+                                    .tint(CozyTheme.forestMoss)
+                                }
+                            }
+                            .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 22))
+                            .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(CozyTheme.surfaceOutline))
+                        }
+                        .padding(.horizontal, 18)
+
+                        // Audio settings
+                        VStack(alignment: .leading, spacing: 10) {
+                            SectionLabel(text: "Audio")
+                            VStack(spacing: 0) {
+                                SettingsRow(
+                                    title: "Sound effects",
+                                    subtitle: "Play sounds for wheel interactions",
+                                    icon: "speaker.wave.2.fill",
+                                    color: CozyTheme.forestMoss
+                                ) {
+                                    Toggle("", isOn: $soundEnabled)
+                                        .labelsHidden()
+                                        .tint(CozyTheme.forestMoss)
+                                }
+                            }
+                            .background(CozyTheme.linenCream, in: RoundedRectangle(cornerRadius: 22))
+                            .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(CozyTheme.surfaceOutline))
+                        }
+                        .padding(.horizontal, 18)
+                    }
+                    .padding(.top, 8)
+                    .padding(.bottom, 40)
+                }
+            }
+            .navigationTitle("Settings")
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                        .foregroundStyle(CozyTheme.forestMoss)
+                }
+            }
+            .scrollContentBackground(.hidden)
+        }
+    }
+}
+
+private struct SettingsRow<Trailing: View>: View {
+    let title: String
+    let subtitle: String
+    let icon: String
+    let color: Color
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle().fill(color.opacity(0.18)).frame(width: 36, height: 36)
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .semibold, design: .default))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(color)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(CozyTheme.espressoBrown)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(CozyTheme.mutedCocoa)
+            }
+            Spacer()
+            trailing
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 }
 
@@ -977,7 +1306,7 @@ private struct ProfileMetricCard: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(value)
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .font(.system(size: 30, weight: .bold, design: .default))
                     .contentTransition(.numericText())
                     .foregroundStyle(CozyTheme.espressoBrown)
                 Text(detail)

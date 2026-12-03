@@ -108,7 +108,7 @@ struct TamaCallView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "waveform")
                         .font(.caption.weight(.semibold))
-                    Text("SWEDISH CALL")
+                    Text("SVENSKT SAMTAL")
                         .font(.caption.weight(.semibold))
                         .tracking(1.5)
                 }
@@ -133,14 +133,14 @@ struct TamaCallView: View {
                         .fill(Color.white.opacity(tutor.isUserSpeaking ? 0.15 : tutor.isTamaSpeaking ? 0.11 : 0.07))
                         .frame(width: 148, height: 148)
                     Image(systemName: "person.fill")
-                        .font(.system(size: 64, weight: .regular))
+                        .font(.system(size: 64, weight: .regular, design: .default))
                         .foregroundStyle(Color(red: 0.88, green: 0.78, blue: 0.61))
                 }
                 .animation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true), value: isPulsing)
                 .accessibilityHidden(true)
 
                 Text("Agneta")
-                    .font(.system(size: 34, weight: .semibold, design: .rounded))
+                    .font(.system(size: 34, weight: .semibold, design: .default))
                     .foregroundStyle(.white)
                     .padding(.top, 26)
 
@@ -153,13 +153,13 @@ struct TamaCallView: View {
                                 .accessibilityLabel("Call duration \(durationString(from: connectedAt, to: timeline.date))")
                         }
                     }
-                    Text(isConnecting ? "Calling Agneta…" : tutor.status)
+                    Text(isConnecting ? "Ringer Agneta…" : tutor.status)
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.78))
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
                         .padding(.horizontal, 24)
-                        .accessibilityLabel(isConnecting ? "Calling Agneta" : tutor.status)
+                        .accessibilityLabel(isConnecting ? "Ringer Agneta" : tutor.status)
                 }
                 .padding(.top, 8)
 
@@ -183,7 +183,7 @@ struct TamaCallView: View {
                         tutor.toggleConversation()
                         dismiss()
                     }
-                    .accessibilityLabel("End call with Agneta")
+                    .accessibilityLabel("Avsluta samtal med Agneta")
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, 30)
@@ -232,7 +232,7 @@ struct TamaCallView: View {
         Button(action: action) {
             VStack(spacing: 10) {
                 Image(systemName: symbol)
-                    .font(.system(size: 22, weight: .medium))
+                    .font(.system(size: 22, weight: .medium, design: .default))
                     .frame(width: 64, height: 64)
                     .background(color, in: Circle())
                 Text(title)

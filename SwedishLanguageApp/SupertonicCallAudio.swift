@@ -445,7 +445,7 @@ final class SupertonicCallSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         requestID: UUID,
         onStatus: @escaping @MainActor (String) -> Void
     ) {
-        onStatus("Agneta is speaking…")
+        onStatus("Agneta pratar…")
         let speakerID = Self.speakerID
         let denoisingSteps = Self.denoisingSteps
         let maximumModelChunkLength = Self.maximumModelChunkLength

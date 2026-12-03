@@ -130,7 +130,7 @@ struct StickerBadge: View {
                     DieCutStickerImage(image: artwork)
                 } else {
                     Image(systemName: sticker.symbol)
-                        .font(.system(size: compact ? 30 : 38, weight: .semibold))
+                        .font(.system(size: compact ? 30 : 38, weight: .semibold, design: .default))
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(sticker.color)
                 }
@@ -594,7 +594,7 @@ struct DecoratedRoomView: View {
                 try? modelContext.save()
             } label: {
                 Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 13, weight: .bold, design: .default))
                     .foregroundStyle(CozyTheme.espressoBrown)
                     .frame(width: 32, height: 32)
                     .background(CozyTheme.warmOat, in: Circle())
@@ -604,7 +604,7 @@ struct DecoratedRoomView: View {
 
             Button {} label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 13, weight: .bold, design: .default))
                     .foregroundStyle(CozyTheme.espressoBrown)
                     .frame(width: 32, height: 32)
                     .background(CozyTheme.warmOat, in: Circle())
@@ -618,7 +618,7 @@ struct DecoratedRoomView: View {
                 removeSticker(placement)
             } label: {
                 Image(systemName: "trash")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold, design: .default))
                     .foregroundStyle(CozyTheme.warmTerracotta)
                     .frame(width: 32, height: 32)
                     .background(CozyTheme.warmTerracotta.opacity(0.12), in: Circle())
